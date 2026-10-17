@@ -5,6 +5,7 @@ These tests run headlessly without requiring a physical camera or display.
 
 from pathlib import Path
 from unittest.mock import MagicMock, patch
+import cv2
 import numpy as np
 import pytest
 
@@ -198,3 +199,35 @@ class TestPersonSegmenter:
         segmenter.close()
         mock_inst.close.assert_called_once()
         assert segmenter.segmenter is None
+
+
+class TestCleanSegmentationMask:
+    """Test suite for morphological noise removal and connected component filtering."""
+
+    def test_empty_mask_returns_unmodified(self) -> None:
+        """Verify all-zero mask returns all-zero without error."""
+        mask = np.zeros((480, 640), dtype=np.uint8)
+        cleaned = PersonSegmenter.clean_segmentation_mask(mask)
+        assert np.all(cleaned == 0)
+
+    def test_removes_background_speckles_and_retains_primary_person(self) -> None:
+        """Verify small background noise artifacts are stripped while primary body is preserved."""
+        mask = np.zeros((720, 1280), dtype=np.uint8)
+        # Large person body in center (50000+ pixels)
+        cv2.ellipse(mask, (640, 500), (250, 300), 0, 0, 360, 255, -1)
+        # Raised hand (5000+ pixels)
+        cv2.ellipse(mask, (350, 300), (60, 100), 0, 0, 360, 255, -1)
+        # Small background speckles (lamp: 20x20 = 400 pixels, door line: 5x100 = 500 pixels)
+        mask[50:65, 100:115] = 255
+        mask[100:200, 1100:1104] = 255
+
+        cleaned = PersonSegmenter.clean_segmentation_mask(mask)
+
+        # Background noise should be completely eliminated
+        assert not np.any(cleaned[50:65, 100:115] > 0)
+        assert not np.any(cleaned[100:200, 1100:1104] > 0)
+
+        # Primary person torso and raised hand should be solidly preserved
+        assert cleaned[500, 640] == 255
+        assert cleaned[300, 350] == 255
+

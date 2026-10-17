@@ -67,6 +67,7 @@ class CameraSettings:
     segmentation_overlay_color: Tuple[int, int, int] = (0, 255, 128)
     segmentation_overlay_alpha: float = 0.45
     view_mode: str = "triptych"
+    filter_background_noise: bool = True
 
     # Stage 4: Background Compositing & Invisibility Settings
     background_storage_path: str = "data/captured_background.jpg"

@@ -13,6 +13,7 @@ from src.gesture_detector import (
     GestureDetectionResult,
     GestureDetector,
     GestureSmoother,
+    check_geometric_victory,
     ensure_model_asset,
 )
 
@@ -242,3 +243,77 @@ class TestGestureDetector:
         detector.close()
         mock_rec.close.assert_called_once()
         assert detector.recognizer is None
+
+
+class TestGeometricVictoryValidator:
+    """Test suite for rotational-invariant geometric victory gesture validator."""
+
+    class DummyLandmark:
+        def __init__(self, x: float, y: float, z: float = 0.0) -> None:
+            self.x = x
+            self.y = y
+            self.z = z
+
+    def test_insufficient_landmarks_returns_false(self) -> None:
+        """Verify fewer than 21 landmarks safely returns False."""
+        short_list = [self.DummyLandmark(0.5, 0.5) for _ in range(10)]
+        assert check_geometric_victory(short_list) is False
+
+    def test_victory_gesture_returns_true(self) -> None:
+        """Verify hand with index and middle extended and ring and pinky curled returns True."""
+        landmarks = [self.DummyLandmark(0.5, 0.8) for _ in range(21)]
+        landmarks[0] = self.DummyLandmark(0.5, 0.8)   # Wrist
+        # Index: extended
+        landmarks[5] = self.DummyLandmark(0.45, 0.52)  # MCP
+        landmarks[6] = self.DummyLandmark(0.43, 0.40)  # PIP
+        landmarks[8] = self.DummyLandmark(0.41, 0.20)  # TIP
+        # Middle: extended
+        landmarks[9] = self.DummyLandmark(0.50, 0.50)  # MCP
+        landmarks[10] = self.DummyLandmark(0.50, 0.38) # PIP
+        landmarks[12] = self.DummyLandmark(0.50, 0.18) # TIP
+        # Ring: curled
+        landmarks[13] = self.DummyLandmark(0.55, 0.52) # MCP
+        landmarks[14] = self.DummyLandmark(0.55, 0.60) # PIP
+        landmarks[16] = self.DummyLandmark(0.55, 0.68) # TIP
+        # Pinky: curled
+        landmarks[17] = self.DummyLandmark(0.60, 0.55) # MCP
+        landmarks[18] = self.DummyLandmark(0.60, 0.63) # PIP
+        landmarks[20] = self.DummyLandmark(0.60, 0.70) # TIP
+
+        assert check_geometric_victory(landmarks) is True
+
+    def test_open_palm_returns_false(self) -> None:
+        """Verify open palm with all fingers extended returns False."""
+        landmarks = [self.DummyLandmark(0.5, 0.8) for _ in range(21)]
+        for i, (mcp, pip, tip) in enumerate([(5, 6, 8), (9, 10, 12), (13, 14, 16), (17, 18, 20)]):
+            landmarks[mcp] = self.DummyLandmark(0.4 + i * 0.07, 0.50)
+            landmarks[pip] = self.DummyLandmark(0.4 + i * 0.07, 0.35)
+            landmarks[tip] = self.DummyLandmark(0.4 + i * 0.07, 0.18)
+
+        assert check_geometric_victory(landmarks) is False
+
+    def test_pointing_up_returns_false(self) -> None:
+        """Verify single finger pointing up returns False."""
+        landmarks = [self.DummyLandmark(0.5, 0.8) for _ in range(21)]
+        # Index extended
+        landmarks[5] = self.DummyLandmark(0.45, 0.50)
+        landmarks[6] = self.DummyLandmark(0.45, 0.35)
+        landmarks[8] = self.DummyLandmark(0.45, 0.18)
+        # Others curled
+        for mcp, pip, tip in [(9, 10, 12), (13, 14, 16), (17, 18, 20)]:
+            landmarks[mcp] = self.DummyLandmark(0.50, 0.50)
+            landmarks[pip] = self.DummyLandmark(0.50, 0.60)
+            landmarks[tip] = self.DummyLandmark(0.50, 0.70)
+
+        assert check_geometric_victory(landmarks) is False
+
+    def test_fist_returns_false(self) -> None:
+        """Verify closed fist returns False."""
+        landmarks = [self.DummyLandmark(0.5, 0.8) for _ in range(21)]
+        for mcp, pip, tip in [(5, 6, 8), (9, 10, 12), (13, 14, 16), (17, 18, 20)]:
+            landmarks[mcp] = self.DummyLandmark(0.50, 0.50)
+            landmarks[pip] = self.DummyLandmark(0.50, 0.60)
+            landmarks[tip] = self.DummyLandmark(0.50, 0.70)
+
+        assert check_geometric_victory(landmarks) is False
+

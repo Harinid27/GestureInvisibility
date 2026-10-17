@@ -196,6 +196,82 @@ def ensure_model_asset(model_path: str) -> Path:
         ) from exc
 
 
+def check_geometric_victory(landmarks: Sequence[Any]) -> bool:
+    """Analyze 21 hand landmarks to robustly verify Victory / Peace sign posture.
+
+    AIML Context:
+        Neural gesture classifiers trained on fixed datasets often fail when a hand
+        is slightly tilted, shown from the back, or under non-ideal webcam lighting.
+        Augmenting neural classification with a rotational-invariant geometric validator
+        dramatically increases real-time recall while preventing false positives.
+
+    Verification Criteria:
+        1. Index finger extended: tip (8) extended beyond PIP joint (6).
+        2. Middle finger extended: tip (12) extended beyond PIP joint (10).
+        3. Ring finger curled: tip (16) folded near or behind PIP joint (14).
+        4. Pinky finger curled: tip (20) folded near or behind PIP joint (18).
+
+    Args:
+        landmarks: Sequence of 21 MediaPipe normalized landmarks with .x, .y, .z attributes.
+
+    Returns:
+        True if the hand posture unambiguously matches a Victory / Peace sign.
+    """
+    if len(landmarks) < 21:
+        return False
+
+    try:
+        w_x, w_y = landmarks[0].x, landmarks[0].y
+        mcp_x, mcp_y = landmarks[9].x, landmarks[9].y
+        palm_vx = mcp_x - w_x
+        palm_vy = mcp_y - w_y
+        palm_len = (palm_vx ** 2 + palm_vy ** 2) ** 0.5
+        if palm_len < 1e-4:
+            return False
+
+        ux = palm_vx / palm_len
+        uy = palm_vy / palm_len
+
+        def proj(idx: int) -> float:
+            return (landmarks[idx].x - w_x) * ux + (landmarks[idx].y - w_y) * uy
+
+        # 1. Projection check (invariant to hand rotation / tilt)
+        p5, p6, p8 = proj(5), proj(6), proj(8)
+        p9, p10, p12 = proj(9), proj(10), proj(12)
+        p13, p14, p16 = proj(13), proj(14), proj(16)
+        p17, p18, p20 = proj(17), proj(18), proj(20)
+
+        proj_index_ext = (p8 > p6) and (p8 - p5 > 0.25 * palm_len)
+        proj_middle_ext = (p12 > p10) and (p12 - p9 > 0.25 * palm_len)
+        proj_ring_curled = (p16 < p14) or (p16 - p13 < 0.25 * palm_len)
+        proj_pinky_curled = (p20 < p18) or (p20 - p17 < 0.25 * palm_len)
+
+        match_proj = (
+            proj_index_ext
+            and proj_middle_ext
+            and proj_ring_curled
+            and proj_pinky_curled
+        )
+
+        # 2. Vertical screen coordinate check for standard upright hand orientation
+        upright_index_ext = (landmarks[8].y < landmarks[6].y) and (landmarks[5].y - landmarks[8].y > 0.25 * palm_len)
+        upright_middle_ext = (landmarks[12].y < landmarks[10].y) and (landmarks[9].y - landmarks[12].y > 0.25 * palm_len)
+        upright_ring_curled = (landmarks[16].y > landmarks[14].y) or (landmarks[16].y - landmarks[13].y > -0.15 * palm_len)
+        upright_pinky_curled = (landmarks[20].y > landmarks[18].y) or (landmarks[20].y - landmarks[17].y > -0.15 * palm_len)
+
+        match_upright = (
+            upright_index_ext
+            and upright_middle_ext
+            and upright_ring_curled
+            and upright_pinky_curled
+        )
+
+        return bool(match_proj or match_upright)
+    except Exception as exc:
+        logger.debug("Geometric victory check exception: %s", exc)
+        return False
+
+
 class GestureDetector:
     """Manages MediaPipe Gesture Recognizer lifecycle, frame inference, and visualization."""
 
@@ -228,10 +304,10 @@ class GestureDetector:
             options = vision.GestureRecognizerOptions(
                 base_options=base_options,
                 running_mode=vision.RunningMode.VIDEO,
-                num_hands=1,
-                min_hand_detection_confidence=self.settings.min_hand_detection_confidence,
-                min_hand_presence_confidence=self.settings.min_hand_presence_confidence,
-                min_tracking_confidence=self.settings.min_tracking_confidence,
+                num_hands=2,
+                min_hand_detection_confidence=min(0.4, self.settings.min_hand_detection_confidence),
+                min_hand_presence_confidence=min(0.4, self.settings.min_hand_presence_confidence),
+                min_tracking_confidence=min(0.4, self.settings.min_tracking_confidence),
             )
             self.recognizer = vision.GestureRecognizer.create_from_options(options)
             logger.info("MediaPipe Gesture Recognizer initialized successfully.")
@@ -289,18 +365,57 @@ class GestureDetector:
         handedness_label = "None"
         hand_landmarks = []
 
-        if inference_result and inference_result.gestures:
-            # First hand detected
-            if len(inference_result.gestures) > 0 and len(inference_result.gestures[0]) > 0:
-                top_category = inference_result.gestures[0][0]
-                raw_gesture = top_category.category_name
-                raw_score = float(top_category.score)
-
-            if inference_result.handedness and len(inference_result.handedness) > 0:
-                handedness_label = inference_result.handedness[0][0].category_name
-
+        if inference_result:
             if inference_result.hand_landmarks:
                 hand_landmarks = inference_result.hand_landmarks
+
+            num_detected_hands = (
+                len(inference_result.gestures) if inference_result.gestures else 0
+            )
+
+            found_victory = False
+            best_victory_score = 0.0
+            best_victory_hand = 0
+
+            # Inspect all detected hands for Victory sign
+            for hand_idx in range(num_detected_hands):
+                hand_gesture = "None"
+                hand_score = 0.0
+                if len(inference_result.gestures[hand_idx]) > 0:
+                    cat = inference_result.gestures[hand_idx][0]
+                    hand_gesture = cat.category_name
+                    hand_score = float(cat.score)
+
+                # 1. Neural classification check
+                is_neural_victory = (hand_gesture == "Victory" and hand_score >= 0.40)
+
+                # 2. Geometric landmark posture check
+                is_geom_victory = False
+                if hand_idx < len(hand_landmarks):
+                    is_geom_victory = check_geometric_victory(hand_landmarks[hand_idx])
+
+                if is_neural_victory or is_geom_victory:
+                    found_victory = True
+                    effective_score = max(hand_score, 0.92) if is_geom_victory else hand_score
+                    if effective_score > best_victory_score:
+                        best_victory_score = effective_score
+                        best_victory_hand = hand_idx
+
+            if found_victory:
+                raw_gesture = "Victory"
+                raw_score = best_victory_score
+                if inference_result.handedness and best_victory_hand < len(inference_result.handedness):
+                    if len(inference_result.handedness[best_victory_hand]) > 0:
+                        handedness_label = inference_result.handedness[best_victory_hand][0].category_name
+            elif num_detected_hands > 0:
+                # No Victory gesture detected; record the top category of first hand
+                if len(inference_result.gestures[0]) > 0:
+                    top_category = inference_result.gestures[0][0]
+                    raw_gesture = top_category.category_name
+                    raw_score = float(top_category.score)
+                if inference_result.handedness and len(inference_result.handedness) > 0:
+                    if len(inference_result.handedness[0]) > 0:
+                        handedness_label = inference_result.handedness[0][0].category_name
 
         # Apply temporal hysteresis smoothing
         is_confirmed, status_text = self.smoother.update(raw_gesture, raw_score)

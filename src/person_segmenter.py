@@ -100,6 +100,7 @@ class PersonSegmenter:
         self.settings = settings
         self.model_path = ensure_segmenter_model(settings.segmentation_model_path)
         self.segmenter: Optional[vision.ImageSegmenter] = None
+        self.filter_noise: bool = getattr(settings, "filter_background_noise", True)
         self._last_timestamp_ms: int = -1
 
     def open(self) -> bool:
@@ -128,6 +129,53 @@ class PersonSegmenter:
     def is_opened(self) -> bool:
         """Check if segmenter is active."""
         return self.segmenter is not None
+
+    @staticmethod
+    def clean_segmentation_mask(
+        binary_mask: np.ndarray,
+        min_component_ratio: float = 0.03,
+        min_absolute_area: int = 300,
+    ) -> np.ndarray:
+        """Filter out background false-positive speckles and disconnected artifacts.
+
+        Uses morphological opening followed by connected-component area filtering to retain
+        the primary human subject while removing stray background detections.
+
+        Args:
+            binary_mask: Uint8 binary mask [H, W] (255 = person, 0 = background).
+            min_component_ratio: Minimum component area relative to largest component (default 3%).
+            min_absolute_area: Minimum absolute pixel count for any retained component.
+
+        Returns:
+            Cleaned binary mask with isolated background noise removed.
+        """
+        if not np.any(binary_mask > 0):
+            return binary_mask
+
+        # 1. Morphological Opening (removes tiny specks and thin background lines)
+        kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
+        opened = cv2.morphologyEx(binary_mask, cv2.MORPH_OPEN, kernel)
+
+        # 2. Connected Components Analysis
+        num_labels, labels, stats, _ = cv2.connectedComponentsWithStats(opened, connectivity=8)
+        if num_labels <= 1:
+            return opened
+
+        areas = stats[1:, cv2.CC_STAT_AREA]
+        if len(areas) == 0:
+            return opened
+
+        max_area = int(np.max(areas))
+        cutoff_area = max(min_absolute_area, int(max_area * min_component_ratio))
+
+        filtered = np.zeros_like(binary_mask)
+        for label_idx in range(1, num_labels):
+            if stats[label_idx, cv2.CC_STAT_AREA] >= cutoff_area:
+                filtered[labels == label_idx] = 255
+
+        # 3. Morphological Closing (fills tiny holes inside the person's torso/shirt)
+        closed = cv2.morphologyEx(filtered, cv2.MORPH_CLOSE, kernel)
+        return closed
 
     def segment_frame(
         self,
@@ -214,6 +262,12 @@ class PersonSegmenter:
 
         # Binarize mask based on threshold: 255 for person, 0 for background
         binary_mask = (confidence_mask >= threshold).astype(np.uint8) * 255
+
+        # Filter out background noise artifacts if enabled (only on realistic frame sizes)
+        if self.filter_noise and h >= 32 and w >= 32 and np.any(binary_mask > 0):
+            binary_mask = self.clean_segmentation_mask(binary_mask)
+            # Synchronize confidence mask so soft-edge blending does not bleed background noise
+            confidence_mask = confidence_mask * (binary_mask.astype(np.float32) / 255.0)
 
         return SegmentationResult(
             confidence_mask=confidence_mask,
