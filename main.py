@@ -11,8 +11,25 @@ Usage:
 
 import argparse
 import logging
+import os
+from pathlib import Path
+import subprocess
 import sys
 from typing import List, Optional
+
+# --- Virtual Environment Auto-Detection (Trampoline) ---
+# If executed using an external environment (e.g. Anaconda base),
+# automatically re-exec using the project's dedicated .venv interpreter.
+_venv_python = Path(__file__).resolve().parent / ".venv" / "Scripts" / "python.exe"
+if _venv_python.exists():
+    _current_python = Path(sys.executable).resolve()
+    if _current_python != _venv_python.resolve() and not os.environ.get("_GESTURE_IN_TRAMPOLINE"):
+        os.environ["_GESTURE_IN_TRAMPOLINE"] = "1"
+        try:
+            exit_code = subprocess.call([str(_venv_python)] + sys.argv)
+            sys.exit(exit_code)
+        except Exception:
+            pass  # Fall through to normal execution if subprocess fails
 
 import cv2
 
@@ -117,6 +134,13 @@ def run_pipeline(settings: CameraSettings, show_landmarks: bool = True) -> int:
             return 1
 
         cv2.namedWindow(settings.window_title, cv2.WINDOW_NORMAL)
+        cv2.resizeWindow(settings.window_title, settings.frame_width, settings.frame_height)
+        try:
+            # Force window to the foreground so it doesn't get hidden behind terminal
+            cv2.setWindowProperty(settings.window_title, cv2.WND_PROP_TOPMOST, 1)
+        except Exception:
+            pass
+
         logger.info(
             "Live gesture recognition active. Show a Peace/Victory sign to test! (Press 'Q' or 'ESC' to exit)."
         )
