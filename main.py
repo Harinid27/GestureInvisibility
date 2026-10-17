@@ -37,6 +37,7 @@ from config.settings import CameraSettings
 from src.camera import CameraManager
 from src.gesture_detector import GestureDetector
 from src.person_segmenter import PersonSegmenter
+from src.web_streamer import WebStreamer
 
 logger = logging.getLogger("GestureInvisibility")
 
@@ -122,25 +123,44 @@ def parse_arguments(args: Optional[List[str]] = None) -> argparse.Namespace:
         default="triptych",
         help="Initial visualization layout: 'triptych' (3 panels), 'live', 'mask', or 'overlay'.",
     )
+    # Web Browser Streaming Options
+    parser.add_argument(
+        "--web-port",
+        type=int,
+        default=5000,
+        help="Port for local browser streaming server (default: 5000).",
+    )
+    parser.add_argument(
+        "--headless",
+        action="store_true",
+        help="Run web streaming server without native desktop GUI window.",
+    )
     return parser.parse_args(args)
 
 
-def run_pipeline(settings: CameraSettings, show_landmarks: bool = True) -> int:
+def run_pipeline(
+    settings: CameraSettings,
+    show_landmarks: bool = True,
+    web_port: int = 5000,
+    headless: bool = False,
+) -> int:
     """Execute the camera acquisition, gesture recognition, and segmentation pipeline.
 
     Args:
         settings: Verified camera, gesture, and segmentation configuration.
         show_landmarks: Whether to render hand keypoints and skeleton.
+        web_port: Port number for browser streaming server.
+        headless: If True, skips native OpenCV window and serves only via web browser.
 
     Returns:
         Exit status code (0 for clean exit, 1 for fatal error).
     """
     logger.info("Initializing GestureInvisibility Stage 3 Pipeline...")
-    logger.info("Target window: '%s'", settings.window_title)
 
     camera = CameraManager(settings)
     gesture_detector = GestureDetector(settings)
     person_segmenter = PersonSegmenter(settings)
+    web_streamer = WebStreamer(port=web_port)
 
     current_view_mode = settings.view_mode
     view_modes_cycle = ["triptych", "live", "mask", "overlay"]
@@ -162,14 +182,20 @@ def run_pipeline(settings: CameraSettings, show_landmarks: bool = True) -> int:
             logger.error("Unable to initialize MediaPipe Person Segmenter. Aborting.")
             return 1
 
-        # Create window with auto-sizing to avoid 0x0 collapsed windows
-        cv2.namedWindow(settings.window_title, cv2.WINDOW_AUTOSIZE)
-        cv2.moveWindow(settings.window_title, 40, 40)
+        # 4. Start local web browser streaming server
+        web_streamer.start()
 
-        logger.info(
-            "Stage 3 Pipeline active! Press 'V' to toggle views (Triptych / Live / Mask / Overlay). "
-            "Press 'Q' or 'ESC' to exit."
-        )
+        logger.info("=" * 65)
+        logger.info("HOW TO VIEW YOUR LIVE VIDEO STREAM:")
+        if not headless:
+            logger.info("  A) Desktop Window: Look for '%s'", settings.window_title)
+        logger.info("  B) Web Browser:    Open http://localhost:%d in Chrome or Edge", web_port)
+        logger.info("=" * 65)
+        logger.info("Controls: Press 'V' to toggle view modes | 'Q' or 'ESC' to exit")
+
+        if not headless:
+            cv2.namedWindow(settings.window_title, cv2.WINDOW_AUTOSIZE)
+            cv2.moveWindow(settings.window_title, 40, 40)
 
         frame_count = 0
         while camera.is_opened():
@@ -177,6 +203,9 @@ def run_pipeline(settings: CameraSettings, show_landmarks: bool = True) -> int:
 
             if not success or frame is None:
                 logger.error("Failed to read video frame from camera.")
+                if cv2.waitKey(30) in settings.exit_keys:
+                    break
+                continue
                 if cv2.waitKey(30) in settings.exit_keys:
                     break
                 continue
@@ -232,27 +261,34 @@ def run_pipeline(settings: CameraSettings, show_landmarks: bool = True) -> int:
             else:
                 display_frame = live_feed
 
-            cv2.imshow(settings.window_title, display_frame)
+            # Always stream latest processed frame to web browser (http://localhost:5000)
+            web_streamer.update_frame(display_frame)
 
-            # Bring to front on first frame after window is painted
-            if frame_count == 1:
-                try:
-                    cv2.setWindowProperty(settings.window_title, cv2.WND_PROP_TOPMOST, 1)
-                except Exception:
-                    pass
+            if not headless:
+                cv2.imshow(settings.window_title, display_frame)
+
+                # Bring to front on first frame after window is painted
+                if frame_count == 1:
+                    try:
+                        cv2.setWindowProperty(settings.window_title, cv2.WND_PROP_TOPMOST, 1)
+                    except Exception:
+                        pass
+
+                key = cv2.waitKey(1) & 0xFF
+            else:
+                time.sleep(0.01)
+                key = -1
 
             # Periodic terminal heartbeat feedback every 60 frames (~2 seconds)
             if frame_count % 60 == 0:
                 logger.info(
-                    "Streaming live | Frame %d | FPS: %4.1f | Seg: %4.1fms | View: %s | Gesture: %s",
+                    "Streaming live | Frame %d | FPS: %4.1f | Seg: %4.1fms | View: %s | Web: http://localhost:%d",
                     frame_count,
                     camera.fps_counter.fps,
                     seg_res.inference_time_ms,
                     current_view_mode.upper(),
-                    gesture_res.status_text,
+                    web_port,
                 )
-
-            key = cv2.waitKey(1) & 0xFF
 
             # Exit on Q or ESC
             if key in settings.exit_keys:
@@ -274,13 +310,14 @@ def run_pipeline(settings: CameraSettings, show_landmarks: bool = True) -> int:
                 logger.info("Segmentation threshold decreased to: %.2f", current_threshold)
 
             # Check if user closed the window with [X] button
-            try:
-                if cv2.getWindowProperty(settings.window_title, cv2.WND_PROP_AUTOSIZE) < 0:
-                    logger.info("Window close button clicked. Exiting...")
+            if not headless:
+                try:
+                    if cv2.getWindowProperty(settings.window_title, cv2.WND_PROP_AUTOSIZE) < 0:
+                        logger.info("Window close button clicked. Exiting...")
+                        break
+                except Exception:
+                    logger.info("Window closed by user. Exiting...")
                     break
-            except Exception:
-                logger.info("Window closed by user. Exiting...")
-                break
 
         return 0
 
@@ -291,10 +328,11 @@ def run_pipeline(settings: CameraSettings, show_landmarks: bool = True) -> int:
         logger.exception("Unexpected error occurred in pipeline loop: %s", exc)
         return 1
     finally:
+        web_streamer.stop()
         person_segmenter.close()
         gesture_detector.close()
         camera.release()
-        logger.info("Webcam, GestureDetector, and PersonSegmenter released. Shutdown complete.")
+        logger.info("Webcam, GestureDetector, PersonSegmenter, and WebStreamer released. Shutdown complete.")
 
 
 def main() -> None:
@@ -318,7 +356,12 @@ def main() -> None:
         logger.error("Invalid configuration parameter: %s", val_err)
         sys.exit(1)
 
-    exit_code = run_pipeline(settings, show_landmarks=not args.no_landmarks)
+    exit_code = run_pipeline(
+        settings,
+        show_landmarks=not args.no_landmarks,
+        web_port=args.web_port,
+        headless=args.headless,
+    )
     sys.exit(exit_code)
 
 

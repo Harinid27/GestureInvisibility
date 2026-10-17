@@ -11,6 +11,7 @@ from src.person_segmenter import (
     SegmentationResult,
     ensure_segmenter_model,
 )
+from src.web_streamer import WebStreamer
 
 __all__ = [
     "CameraManager",
@@ -21,4 +22,5 @@ __all__ = [
     "PersonSegmenter",
     "SegmentationResult",
     "ensure_segmenter_model",
+    "WebStreamer",
 ]
