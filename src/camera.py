@@ -173,12 +173,14 @@ class CameraManager:
     def draw_diagnostics(
         self,
         frame: np.ndarray,
-        custom_status: str = "Stage 2: Gesture Detection",
+        custom_status: str = "Stage 3: Person Segmentation",
         gesture_status: str = "NO GESTURE",
         raw_gesture: str = "None",
         raw_confidence: float = 0.0,
+        seg_latency_ms: float = 0.0,
+        view_mode: str = "triptych",
     ) -> np.ndarray:
-        """Render informative diagnostic text and gesture status onto a copy of the frame.
+        """Render informative diagnostic text, gesture status, and segmentation stats.
 
         Args:
             frame: Raw BGR input frame (numpy.ndarray).
@@ -186,6 +188,8 @@ class CameraManager:
             gesture_status: Current confirmed status ('PEACE SIGN DETECTED' or 'NO GESTURE').
             raw_gesture: Raw classification label from MediaPipe.
             raw_confidence: Confidence score of raw prediction.
+            seg_latency_ms: Latency of person segmentation inference in milliseconds.
+            view_mode: Current active view mode ('triptych', 'live', 'mask', 'overlay').
 
         Returns:
             Frame with diagnostic overlay and prominent gesture banner rendered.
@@ -238,14 +242,16 @@ class CameraManager:
         diagnostics = [
             f"App: {self.settings.window_title}",
             f"Stage: {custom_status}",
-            f"Status: {gesture_status}",
+            f"Gesture: {gesture_status}",
             f"Raw: {raw_gesture} ({raw_confidence * 100:.0f}%)",
+            f"Seg Latency: {seg_latency_ms:4.1f} ms",
             f"FPS: {fps:5.1f} | Res: {w}x{h}",
+            f"View: {view_mode.upper()} [Press 'V' to toggle]",
             "Exit: Press 'Q' or ESC",
         ]
 
-        box_width = 370
-        box_height = 20 + len(diagnostics) * 24
+        box_width = 390
+        box_height = 20 + len(diagnostics) * 23
         overlay = annotated.copy()
         cv2.rectangle(
             overlay,
@@ -256,7 +262,7 @@ class CameraManager:
         )
         cv2.addWeighted(overlay, 0.70, annotated, 0.30, 0, annotated)
 
-        font_scale = 0.52
+        font_scale = 0.50
         thickness = 1
         y_offset = 30
 
@@ -264,15 +270,17 @@ class CameraManager:
             color = (220, 220, 220)
             if idx == 0:
                 color = (0, 255, 0)
-            elif "Status:" in line:
+            elif "Gesture:" in line:
                 color = (0, 255, 0) if is_peace_active else (0, 180, 255)
+            elif "View:" in line:
+                color = (255, 200, 0)
             elif "Exit" in line:
                 color = (0, 220, 255)
 
             cv2.putText(
                 annotated,
                 line,
-                (20, y_offset + (idx * 23)),
+                (20, y_offset + (idx * 22)),
                 font,
                 font_scale,
                 color,

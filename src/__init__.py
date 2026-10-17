@@ -6,6 +6,11 @@ from src.gesture_detector import (
     GestureDetectionResult,
     GestureSmoother,
 )
+from src.person_segmenter import (
+    PersonSegmenter,
+    SegmentationResult,
+    ensure_segmenter_model,
+)
 
 __all__ = [
     "CameraManager",
@@ -13,4 +18,7 @@ __all__ = [
     "GestureDetector",
     "GestureDetectionResult",
     "GestureSmoother",
+    "PersonSegmenter",
+    "SegmentationResult",
+    "ensure_segmenter_model",
 ]

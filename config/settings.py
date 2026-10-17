@@ -2,8 +2,8 @@
 GestureInvisibility - Settings and Configuration Module
 =======================================================
 This module defines centralized, typed configuration parameters for webcam
-capture, preview window management, runtime diagnostics, and MediaPipe
-gesture recognition.
+capture, preview window management, runtime diagnostics, MediaPipe
+gesture recognition, and real-time person segmentation.
 
 Separating configuration from application logic adheres to the Single
 Responsibility Principle and makes testing straightforward.
@@ -16,7 +16,7 @@ from typing import Tuple
 
 @dataclass(frozen=True)
 class CameraSettings:
-    """Immutable configuration dataclass for webcam capture, display, and gesture recognition.
+    """Immutable configuration dataclass for webcam capture, display, gestures, and segmentation.
 
     Attributes:
         camera_index: Device index for cv2.VideoCapture (default 0 for primary webcam).
@@ -33,6 +33,11 @@ class CameraSettings:
         gesture_activation_frames: Consecutive frames of Victory sign needed to confirm activation.
         gesture_deactivation_frames: Consecutive frames of absence needed to confirm deactivation.
         target_gesture: Category name of target gesture (default "Victory" for Peace sign).
+        segmentation_model_path: Path to MediaPipe selfie_segmenter_landscape.tflite model file.
+        segmentation_threshold: Threshold probability for classifying a pixel as person (0.0 to 1.0).
+        segmentation_overlay_color: BGR color tuple for segmentation tint overlay (default bright mint).
+        segmentation_overlay_alpha: Opacity blending factor for person overlay (0.0 to 1.0).
+        view_mode: Default visualization layout ('triptych', 'live', 'mask', or 'overlay').
     """
 
     camera_index: int = 0
@@ -52,6 +57,13 @@ class CameraSettings:
     gesture_deactivation_frames: int = 5
     target_gesture: str = "Victory"
 
+    # Stage 3: Person Segmentation Settings
+    segmentation_model_path: str = "models/selfie_segmenter_landscape.tflite"
+    segmentation_threshold: float = 0.5
+    segmentation_overlay_color: Tuple[int, int, int] = (0, 255, 128)
+    segmentation_overlay_alpha: float = 0.45
+    view_mode: str = "triptych"
+
     def __post_init__(self) -> None:
         """Validate configuration parameters upon initialization."""
         if self.camera_index < 0:
@@ -70,6 +82,8 @@ class CameraSettings:
             ("min_hand_detection_confidence", self.min_hand_detection_confidence),
             ("min_hand_presence_confidence", self.min_hand_presence_confidence),
             ("min_tracking_confidence", self.min_tracking_confidence),
+            ("segmentation_threshold", self.segmentation_threshold),
+            ("segmentation_overlay_alpha", self.segmentation_overlay_alpha),
         ]:
             if not 0.0 <= val <= 1.0:
                 raise ValueError(f"{name} must be between 0.0 and 1.0, got {val}")
@@ -85,8 +99,14 @@ class CameraSettings:
             )
         if not self.gesture_model_path.strip():
             raise ValueError("gesture_model_path cannot be empty or blank")
+        if not self.segmentation_model_path.strip():
+            raise ValueError("segmentation_model_path cannot be empty or blank")
         if not self.target_gesture.strip():
             raise ValueError("target_gesture cannot be empty or blank")
+        if self.view_mode not in ("triptych", "live", "mask", "overlay"):
+            raise ValueError(
+                f"view_mode must be one of ('triptych', 'live', 'mask', 'overlay'), got {self.view_mode}"
+            )
 
 
 def get_default_settings() -> CameraSettings:
@@ -100,6 +120,9 @@ def get_default_settings() -> CameraSettings:
         GESTURE_MODEL_PATH: str
         GESTURE_ACTIVATION_FRAMES: int
         GESTURE_DEACTIVATION_FRAMES: int
+        GESTURE_SEG_MODEL_PATH: str
+        GESTURE_SEG_THRESHOLD: float
+        GESTURE_VIEW_MODE: str
 
     Returns:
         CameraSettings instance populated with default or overridden values.
@@ -111,6 +134,11 @@ def get_default_settings() -> CameraSettings:
     model_path = os.environ.get("GESTURE_MODEL_PATH", "models/gesture_recognizer.task")
     act_frames = int(os.environ.get("GESTURE_ACTIVATION_FRAMES", "3"))
     deact_frames = int(os.environ.get("GESTURE_DEACTIVATION_FRAMES", "5"))
+    seg_model_path = os.environ.get(
+        "GESTURE_SEG_MODEL_PATH", "models/selfie_segmenter_landscape.tflite"
+    )
+    seg_threshold = float(os.environ.get("GESTURE_SEG_THRESHOLD", "0.5"))
+    view_mode = os.environ.get("GESTURE_VIEW_MODE", "triptych")
 
     return CameraSettings(
         camera_index=camera_index,
@@ -120,4 +148,7 @@ def get_default_settings() -> CameraSettings:
         gesture_model_path=model_path,
         gesture_activation_frames=act_frames,
         gesture_deactivation_frames=deact_frames,
+        segmentation_model_path=seg_model_path,
+        segmentation_threshold=seg_threshold,
+        view_mode=view_mode,
     )

@@ -1,12 +1,12 @@
 """
 GestureInvisibility - Main Application Entry Point
 ==================================================
-Stage 2: Real-time peace/Victory gesture recognition with temporal hysteresis smoothing.
+Stage 3: Real-time AI Person Segmentation & Gesture Recognition Dashboard.
 
 Usage:
     python main.py
-    python main.py --camera-index 0 --width 1280 --height 720
-    python main.py --activation-frames 3 --deactivation-frames 5
+    python main.py --view-mode triptych
+    python main.py --view-mode overlay --threshold 0.6
 """
 
 import argparse
@@ -29,13 +29,14 @@ if _venv_python.exists():
             exit_code = subprocess.call([str(_venv_python)] + sys.argv)
             sys.exit(exit_code)
         except Exception:
-            pass  # Fall through to normal execution if subprocess fails
+            pass
 
 import cv2
 
 from config.settings import CameraSettings
 from src.camera import CameraManager
 from src.gesture_detector import GestureDetector
+from src.person_segmenter import PersonSegmenter
 
 logger = logging.getLogger("GestureInvisibility")
 
@@ -43,7 +44,7 @@ logger = logging.getLogger("GestureInvisibility")
 def parse_arguments(args: Optional[List[str]] = None) -> argparse.Namespace:
     """Parse command-line arguments for custom runtime options."""
     parser = argparse.ArgumentParser(
-        description="GestureInvisibility Stage 2: Real-Time Peace Sign Detection"
+        description="GestureInvisibility Stage 3: Real-Time AI Person Segmentation"
     )
     # Stage 1 Camera Arguments
     parser.add_argument(
@@ -81,7 +82,7 @@ def parse_arguments(args: Optional[List[str]] = None) -> argparse.Namespace:
         "--model-path",
         type=str,
         default="models/gesture_recognizer.task",
-        help="Path to gesture_recognizer.task model file (default: models/gesture_recognizer.task).",
+        help="Path to gesture_recognizer.task model file.",
     )
     parser.add_argument(
         "--activation-frames",
@@ -100,32 +101,55 @@ def parse_arguments(args: Optional[List[str]] = None) -> argparse.Namespace:
         action="store_true",
         help="Disable hand landmarks and skeleton visualization.",
     )
+
+    # Stage 3 Person Segmentation Arguments
+    parser.add_argument(
+        "--segmentation-model",
+        type=str,
+        default="models/selfie_segmenter_landscape.tflite",
+        help="Path to selfie_segmenter_landscape.tflite model file.",
+    )
+    parser.add_argument(
+        "--threshold",
+        type=float,
+        default=0.5,
+        help="Person segmentation confidence threshold (0.0 to 1.0, default: 0.5).",
+    )
+    parser.add_argument(
+        "--view-mode",
+        type=str,
+        choices=["triptych", "live", "mask", "overlay"],
+        default="triptych",
+        help="Initial visualization layout: 'triptych' (3 panels), 'live', 'mask', or 'overlay'.",
+    )
     return parser.parse_args(args)
 
 
 def run_pipeline(settings: CameraSettings, show_landmarks: bool = True) -> int:
-    """Execute the camera acquisition and gesture recognition pipeline.
+    """Execute the camera acquisition, gesture recognition, and segmentation pipeline.
 
     Args:
-        settings: Verified camera and gesture configuration.
+        settings: Verified camera, gesture, and segmentation configuration.
         show_landmarks: Whether to render hand keypoints and skeleton.
 
     Returns:
         Exit status code (0 for clean exit, 1 for fatal error).
     """
-    logger.info("Initializing GestureInvisibility Stage 2 Pipeline...")
+    logger.info("Initializing GestureInvisibility Stage 3 Pipeline...")
     logger.info("Target window: '%s'", settings.window_title)
 
     camera = CameraManager(settings)
     gesture_detector = GestureDetector(settings)
+    person_segmenter = PersonSegmenter(settings)
+
+    current_view_mode = settings.view_mode
+    view_modes_cycle = ["triptych", "live", "mask", "overlay"]
+    current_threshold = settings.segmentation_threshold
 
     try:
         # 1. Initialize camera
         if not camera.open():
-            logger.error(
-                "Unable to open camera index %d. Aborting pipeline.",
-                settings.camera_index,
-            )
+            logger.error("Unable to open camera index %d. Aborting.", settings.camera_index)
             return 1
 
         # 2. Initialize MediaPipe Gesture Recognizer
@@ -133,13 +157,18 @@ def run_pipeline(settings: CameraSettings, show_landmarks: bool = True) -> int:
             logger.error("Unable to initialize MediaPipe Gesture Recognizer. Aborting.")
             return 1
 
-        # Create window with auto-sizing to prevent 0x0 collapsed windows
+        # 3. Initialize MediaPipe Person Segmenter
+        if not person_segmenter.open():
+            logger.error("Unable to initialize MediaPipe Person Segmenter. Aborting.")
+            return 1
+
+        # Create window with auto-sizing to avoid 0x0 collapsed windows
         cv2.namedWindow(settings.window_title, cv2.WINDOW_AUTOSIZE)
-        # Position window near top-left of primary screen (80, 80)
-        cv2.moveWindow(settings.window_title, 80, 80)
+        cv2.moveWindow(settings.window_title, 40, 40)
 
         logger.info(
-            "Live gesture recognition active. Show a Peace/Victory sign to test! (Press 'Q' or 'ESC' to exit)."
+            "Stage 3 Pipeline active! Press 'V' to toggle views (Triptych / Live / Mask / Overlay). "
+            "Press 'Q' or 'ESC' to exit."
         )
 
         frame_count = 0
@@ -154,28 +183,54 @@ def run_pipeline(settings: CameraSettings, show_landmarks: bool = True) -> int:
 
             frame_count += 1
 
-            # Run real-time gesture recognition (synchronous VIDEO mode)
+            # 1. Gesture Recognition (Stage 2)
             gesture_res = gesture_detector.process_frame(frame)
 
-            # Draw hand skeleton and keypoints if enabled
-            processed_frame = (
-                gesture_detector.draw_landmarks(frame, gesture_res)
-                if show_landmarks
-                else frame
+            # 2. Person Segmentation (Stage 3)
+            seg_res = person_segmenter.segment_frame(
+                frame, custom_threshold=current_threshold
             )
 
-            # Render HUD diagnostics and top-center status banner if enabled
-            display_frame = (
-                camera.draw_diagnostics(
-                    processed_frame,
-                    custom_status="Stage 2: Gesture Detection",
+            # 3. Prepare View 1: Live Feed with Hand Skeleton & HUD
+            live_feed = (
+                gesture_detector.draw_landmarks(frame, gesture_res)
+                if show_landmarks
+                else frame.copy()
+            )
+
+            if settings.show_diagnostics:
+                live_feed = camera.draw_diagnostics(
+                    live_feed,
+                    custom_status="Stage 3: AI Person Segmentation",
                     gesture_status=gesture_res.status_text,
                     raw_gesture=gesture_res.raw_gesture,
                     raw_confidence=gesture_res.raw_score,
+                    seg_latency_ms=seg_res.inference_time_ms,
+                    view_mode=current_view_mode,
                 )
-                if settings.show_diagnostics
-                else processed_frame
-            )
+
+            # 4. Prepare View 2: Grayscale Person Binary Mask
+            mask_display = cv2.cvtColor(seg_res.binary_mask, cv2.COLOR_GRAY2BGR)
+
+            # 5. Prepare View 3: Person Segmentation Color Overlay
+            overlay_display = person_segmenter.create_overlay(frame, seg_res.binary_mask)
+
+            # 6. Compose Final Output according to View Mode
+            if current_view_mode == "triptych":
+                display_frame = person_segmenter.create_triptych(
+                    live_feed,
+                    seg_res.binary_mask,
+                    overlay_display,
+                    target_width=1440,
+                )
+            elif current_view_mode == "live":
+                display_frame = live_feed
+            elif current_view_mode == "mask":
+                display_frame = mask_display
+            elif current_view_mode == "overlay":
+                display_frame = overlay_display
+            else:
+                display_frame = live_feed
 
             cv2.imshow(settings.window_title, display_frame)
 
@@ -189,11 +244,12 @@ def run_pipeline(settings: CameraSettings, show_landmarks: bool = True) -> int:
             # Periodic terminal heartbeat feedback every 60 frames (~2 seconds)
             if frame_count % 60 == 0:
                 logger.info(
-                    "Streaming live | Frame %d | FPS: %4.1f | Status: %s | Window: '%s'",
+                    "Streaming live | Frame %d | FPS: %4.1f | Seg: %4.1fms | View: %s | Gesture: %s",
                     frame_count,
                     camera.fps_counter.fps,
+                    seg_res.inference_time_ms,
+                    current_view_mode.upper(),
                     gesture_res.status_text,
-                    settings.window_title,
                 )
 
             key = cv2.waitKey(1) & 0xFF
@@ -203,7 +259,21 @@ def run_pipeline(settings: CameraSettings, show_landmarks: bool = True) -> int:
                 logger.info("Exit key pressed (%s). Stopping pipeline...", chr(key) if key < 128 else "ESC")
                 break
 
-            # Check if user clicked window close button [X]
+            # Toggle view mode on 'V' or 'v'
+            if key in (ord("v"), ord("V")):
+                current_idx = view_modes_cycle.index(current_view_mode)
+                current_view_mode = view_modes_cycle[(current_idx + 1) % len(view_modes_cycle)]
+                logger.info("View mode switched to: '%s'", current_view_mode.upper())
+
+            # Adjust threshold on '+' (or '=') and '-'
+            if key in (ord("+"), ord("=")):
+                current_threshold = min(0.95, current_threshold + 0.05)
+                logger.info("Segmentation threshold increased to: %.2f", current_threshold)
+            elif key in (ord("-"), ord("_")):
+                current_threshold = max(0.05, current_threshold - 0.05)
+                logger.info("Segmentation threshold decreased to: %.2f", current_threshold)
+
+            # Check if user closed the window with [X] button
             try:
                 if cv2.getWindowProperty(settings.window_title, cv2.WND_PROP_AUTOSIZE) < 0:
                     logger.info("Window close button clicked. Exiting...")
@@ -221,10 +291,10 @@ def run_pipeline(settings: CameraSettings, show_landmarks: bool = True) -> int:
         logger.exception("Unexpected error occurred in pipeline loop: %s", exc)
         return 1
     finally:
-        # Guarantee both camera hardware and MediaPipe resources are cleaned up
+        person_segmenter.close()
         gesture_detector.close()
         camera.release()
-        logger.info("Webcam and MediaPipe resources released. Shutdown complete.")
+        logger.info("Webcam, GestureDetector, and PersonSegmenter released. Shutdown complete.")
 
 
 def main() -> None:
@@ -240,6 +310,9 @@ def main() -> None:
             gesture_model_path=args.model_path,
             gesture_activation_frames=args.activation_frames,
             gesture_deactivation_frames=args.deactivation_frames,
+            segmentation_model_path=args.segmentation_model,
+            segmentation_threshold=args.threshold,
+            view_mode=args.view_mode,
         )
     except ValueError as val_err:
         logger.error("Invalid configuration parameter: %s", val_err)

@@ -6,18 +6,24 @@ This repository is built incrementally across 8 engineering stages.
 
 ---
 
-## Current Status: Stage 2 Completed (Real-Time Peace Sign Detection)
+## Current Status: Stage 3 Completed (Real-Time AI Person Segmentation)
 
 ### Implemented Features:
 - **Webcam Acquisition Engine** (`src/camera.py`): DirectShow-optimized capture on Windows with automatic backend fallback, high-precision smoothed FPS calculation, and graceful resource release.
-- **MediaPipe Gesture Recognition** (`src/gesture_detector.py`): Integrates Google MediaPipe's Gesture Recognizer Tasks API running synchronously in `RunningMode.VIDEO` with monotonic timestamp tracking.
-- **Dual-Threshold Hysteresis Smoothing** (`GestureSmoother`): Prevents frame-to-frame flicker by requiring $N$ consecutive positive frames to activate (default 3 frames / ~100ms) and $M$ consecutive frames of absence to deactivate (default 5 frames / ~160ms).
-- **Hand Skeleton & Landmark Visualization**: Renders 21 normalized hand keypoints and bone connections with custom OpenCV drawing, highlighting fingertips and turning vibrant green when the Peace sign is confirmed.
-- **Dynamic Heads-Up Display (HUD)**: Features a top-center status badge (`[ PEACE SIGN DETECTED ]` vs `[ NO GESTURE ]`) alongside real-time FPS, resolution, and raw model confidence statistics.
-- **Automated Test Suite**: 35 comprehensive headless unit tests covering settings validation, FPS smoothing, camera mock failures, hysteresis transitions, and model asset verification.
+- **MediaPipe Gesture Recognition** (`src/gesture_detector.py`): Integrates Google MediaPipe's Gesture Recognizer Tasks API running in `VIDEO` mode with monotonic timestamp tracking.
+- **Dual-Threshold Hysteresis Smoothing** (`GestureSmoother`): Prevents gesture flickering by requiring $N$ consecutive positive frames to activate (default 3 frames) and $M$ consecutive frames of absence to deactivate (default 5 frames).
+- **AI Person Segmentation Engine** (`src/person_segmenter.py`): Integrates MediaPipe's `ImageSegmenter` Tasks API with the landscape-optimized Selfie Segmenter model (`selfie_segmenter_landscape.tflite`) to produce real-time per-pixel body segmentations.
+- **Multi-View Inspection Dashboard (Triptych)**: Simultaneously displays:
+  1. **Live Camera Feed**: Webcam video with real-time hand skeleton keypoints and comprehensive HUD.
+  2. **Person Binary Mask**: Grayscale mask where the person is white (`255`) and the background is black (`0`).
+  3. **Segmentation Overlay**: Semi-transparent colored tint (bright mint green) with anti-aliased silhouette boundary contours for inspecting hair, hands, and shoulder boundaries.
+- **Interactive Keyboard Controls**:
+  - `V` / `v`: Cycle view modes (`Triptych` -> `Live` -> `Mask` -> `Overlay`).
+  - `+` / `-`: Dynamically adjust segmentation confidence threshold in real time (increments of $0.05$).
+  - `Q` / `ESC`: Clean exit and hardware release.
+- **Automated Test Suite**: 46 comprehensive headless unit tests covering settings validation, FPS smoothing, camera mock failures, hysteresis transitions, mask dimensions, value ranges, and triptych dashboard composition.
 
 ### Pending Stages (Not Yet Implemented):
-- **Stage 3**: Real-time person segmentation model and binary mask generation.
 - **Stage 4**: Background frame buffer capture, inpainting, and initial disappearance/reappearance effect.
 - **Stage 5**: Gesture-controlled state management and performance optimizations.
 - **Stage 6**: Virtual camera loopback stream via OBS Studio Virtual Camera.
@@ -26,15 +32,16 @@ This repository is built incrementally across 8 engineering stages.
 
 ---
 
-## Model Provenance & Setup
+## Models & Provenance
 
-Stage 2 utilizes Google's official MediaPipe Gesture Recognizer bundle:
-- **Model Name**: `gesture_recognizer.task`
-- **Official Source URL**: [https://storage.googleapis.com/mediapipe-models/gesture_recognizer/gesture_recognizer/float16/1/gesture_recognizer.task](https://storage.googleapis.com/mediapipe-models/gesture_recognizer/gesture_recognizer/float16/1/gesture_recognizer.task)
-- **Local Storage Path**: `models/gesture_recognizer.task`
-- **File Size**: 8,373,440 bytes (~8.37 MB)
-- **Quantization**: Float16 CPU-optimized with TensorFlow Lite XNNPACK delegate.
-- **Automated Management**: The application automatically checks for the existence and size of this model upon startup and downloads it if missing.
+Both AI models run locally on CPU with zero cloud transmission:
+
+| Model | Purpose | Official Source URL | Local File | Size |
+| :--- | :--- | :--- | :--- | :--- |
+| **Gesture Recognizer** | 21 3D Hand Landmarks & Victory Gesture | [Google Cloud Storage](https://storage.googleapis.com/mediapipe-models/gesture_recognizer/gesture_recognizer/float16/1/gesture_recognizer.task) | `models/gesture_recognizer.task` | ~8.37 MB |
+| **Selfie Segmenter (Landscape)** | Per-Pixel Person Segmentation | [Google Cloud Storage](https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter_landscape/float16/latest/selfie_segmenter_landscape.tflite) | `models/selfie_segmenter_landscape.tflite` | ~250 KB |
+
+*Note: The application automatically verifies local model files on startup and downloads them from the official Google URLs if missing.*
 
 ---
 
@@ -55,7 +62,6 @@ cd c:\Harini\Disappear_Meet
 ```
 
 ### 2. Activate the Virtual Environment
-Activate the existing virtual environment in PowerShell:
 ```powershell
 .\.venv\Scripts\Activate.ps1
 ```
@@ -66,48 +72,59 @@ Or if using standard Command Prompt (`cmd.exe`):
 .\.venv\Scripts\activate.bat
 ```
 
-### 3. Install Stage 2 Dependencies
+### 3. Install Dependencies
 ```powershell
 python -m pip install -r requirements.txt
 ```
 
 ---
 
-## Running Stage 2 (Live Peace Sign Detection)
+## Running Stage 3 (Person Segmentation & Gesture Dashboard)
 
 Launch the interactive real-time application:
 ```powershell
 python main.py
 ```
+*(Or run `.\run.bat` or `.\run.ps1`)*
 
-### How to Test the Victory / Peace Gesture
-1. Face your webcam in a reasonably well-lit room.
-2. Hold up your hand showing a clear **Peace / Victory sign** (index and middle fingers extended in a V-shape, thumb holding down ring and pinky fingers).
-3. Observe the window:
-   - Green skeleton lines and circles connect your hand joints.
-   - The top badge switches from grey `[ NO GESTURE ]` to bright green `[ PEACE SIGN DETECTED ]`.
-   - The HUD on the top-left displays `Raw: Victory (95%)`.
-4. Lower or close your hand:
-   - The status smoothly transitions back to `[ NO GESTURE ]` without flickering.
+### Interactive Controls
+- **Toggle View (`V` key)**: Switch between:
+  - `TRIPTYCH` (Default): All 3 panels displayed side-by-side.
+  - `LIVE`: Full-resolution camera feed with hand tracking HUD.
+  - `MASK`: Full-resolution grayscale person mask.
+  - `OVERLAY`: Full-resolution color tint overlay.
+- **Adjust Threshold (`+` / `-` keys)**: Increase or decrease the segmentation confidence threshold (default `0.50`).
+- **Exit (`Q` or `ESC` key)**: Safely closes the stream and releases the webcam.
 
-### Customizing Detection Parameters via CLI
-```powershell
-# Adjust temporal sensitivity (e.g., 2 frames to activate, 4 frames to deactivate)
-python main.py --activation-frames 2 --deactivation-frames 4
+---
 
-# Select alternative camera or resolution
-python main.py --camera-index 1 --width 1920 --height 1080
+## What is Person Segmentation?
 
-# Disable skeleton visualization for clean video
-python main.py --no-landmarks
+Person segmentation (or semantic selfie segmentation) is a computer-vision technique where a neural network classifies **every individual pixel** in an image as either belonging to a human body or belonging to the background environment:
 
-# Disable HUD overlay
-python main.py --no-diagnostics
+```text
+Input Frame [720, 1280, 3]  ==>  Neural Network  ==>  Confidence Mask [720, 1280]  ==>  Binary Mask [720, 1280]
+     (RGB Pixels)               (MobileNetV3)          (Probabilities 0.0 - 1.0)        (0 = Back, 255 = Person)
 ```
 
-### Controlling the Application
-- **Exit**: Press `Q` or `ESC` while the preview window is focused.
-- **Close Button**: Click the standard Windows `[X]` window close button.
+### Why Confidence Masks Differ From Binary Boundaries
+MediaPipe's segmentation model produces a **continuous confidence score** ($P \in [0.0, 1.0]$) per pixel:
+- Pixels in the core of the torso have confidence near $0.99$.
+- Empty background wall pixels have confidence near $0.01$.
+- Boundary pixels (hair strands, finger edges, loose fabric) have intermediate values (e.g., $0.4 - 0.7$).
+
+By applying a threshold $T$ (default $0.5$):
+$$\text{Mask}(x, y) = \begin{cases} 255 & \text{if } P(x, y) \ge T \\ 0 & \text{otherwise} \end{cases}$$
+
+---
+
+## Inspecting Segmentation Quality Around Key Regions
+
+When viewing the 3-panel dashboard (`python main.py`), look closely at:
+1. **Hair & Head Silhouette**: Fine hairs can exhibit semi-transparency or pixel fringing. Adjusting threshold with `+` / `-` lets you see how hair edges soften or tighten.
+2. **Shoulders & Clothing**: If your shirt color is nearly identical to your background wall, low-contrast edges can occasionally indent.
+3. **Hands & Fingers**: When showing the Peace sign, verify that extended fingers are cleanly included inside the white mask without clipping.
+4. **Arm-to-Torso Negative Space**: Observe the background visible in the gap between your arm and side; the model should correctly mark that gap as black background ($0$).
 
 ---
 
@@ -118,30 +135,20 @@ All tests run headlessly without physical hardware:
 pytest -v
 ```
 
-This validates:
-1. **No Hand Detected**: Stream returns `NO GESTURE` without exceptions.
-2. **Victory Gesture Activation**: Transitions to `PEACE SIGN DETECTED` only after $N$ consecutive positive frames.
-3. **Distractor Gestures**: Verifies `Closed_Fist`, `Pointing_Up`, `Open_Palm`, and `Thumb_Up` do not activate invisibility.
-4. **Flicker Prevention**: 1-to-4 frame temporary dropouts (motion blur) do not cause state toggling.
-5. **Sustained Absence Reset**: State cleanly returns to inactive when hand is removed for $\ge M$ frames.
-6. **Resource Cleanup**: Verifies MediaPipe recognizer `close()` and OpenCV window destruction.
+This runs **46 automated tests** validating:
+1. Mask spatial dimensions and alignment with arbitrary frame resolutions.
+2. Mask value ranges (`float32` in $[0.0, 1.0]$, `uint8` in $\{0, 255\}$).
+3. Robust handling of missing, empty, or malformed input frames.
+4. Dynamic thresholding behavior across various confidence cutoffs ($0.2, 0.5, 0.8$).
+5. Overlay blending, boundary contour tracing, and non-mutation of input arrays.
+6. 3-panel Triptych horizontal compositing and header rendering.
+7. Model file caching and download error handling.
+8. Stage 1 camera settings, FPS counter, and Stage 2 gesture smoother hysteresis.
 
 ---
 
-## Troubleshooting Common Issues
+## Known Computer-Vision Limitations (Stage 3)
 
-| Issue | Cause | Solution |
-| :--- | :--- | :--- |
-| **"Failed to open camera index 0"** | Camera occupied or privacy toggled off. | Close Zoom/Teams/Chrome and verify Windows Camera Privacy permissions. |
-| **Low detection accuracy** | Poor lighting or backlight. | Ensure light illuminates your hand from the front, avoiding harsh shadows. |
-| **Hand not detected** | Hand is too close or partially outside frame. | Position your hand within 0.5 to 1.5 meters from the camera lens. |
-| **Flickering between states** | Hand is moving too quickly or jittering. | Increase `--deactivation-frames` (e.g. `--deactivation-frames 7`). |
-
----
-
-## Known Computer-Vision Limitations (Stage 2)
-
-1. **Backlighting and Extreme Exposure**: If backlit by a window, the hand appears in silhouette, preventing the landmark model from distinguishing extended fingers.
-2. **Extreme Hand Angles / Edge Orientation**: The MediaPipe gesture model performs best when the palm faces the camera. A side-profile peace sign has lower confidence.
-3. **Motion Blur**: Rapidly waving the hand creates pixel smearing. The hysteresis smoother mitigates this by bridging dropouts up to 5 frames.
-4. **Ambiguous Gestures**: A loose "V" where the ring finger is partially uncurled can occasionally be classified as `Open_Palm` or `None`.
+1. **Low Contrast / Similar Clothing**: If wearing a black shirt against a black chair or dark background, boundary discrimination is reduced.
+2. **Loose Fabric & Extreme Motion**: Rapid movement introduces motion blur, softening edge certainty for 1–2 frames.
+3. **Fine Hair Strands**: Ultra-thin individual hair strands cannot be captured at the model's internal inference resolution without slight haloing.

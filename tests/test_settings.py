@@ -29,6 +29,10 @@ class TestCameraSettings:
         assert settings.gesture_deactivation_frames == 5
         assert settings.target_gesture == "Victory"
         assert settings.min_hand_detection_confidence == 0.5
+        # Stage 3 defaults
+        assert settings.segmentation_model_path == "models/selfie_segmenter_landscape.tflite"
+        assert settings.segmentation_threshold == 0.5
+        assert settings.view_mode == "triptych"
 
     def test_custom_valid_values(self) -> None:
         """Verify custom configurations can be instantiated."""
@@ -42,6 +46,8 @@ class TestCameraSettings:
             gesture_activation_frames=2,
             gesture_deactivation_frames=4,
             min_hand_detection_confidence=0.7,
+            segmentation_threshold=0.6,
+            view_mode="overlay",
         )
         assert settings.camera_index == 1
         assert settings.frame_width == 640
@@ -52,6 +58,8 @@ class TestCameraSettings:
         assert settings.gesture_activation_frames == 2
         assert settings.gesture_deactivation_frames == 4
         assert settings.min_hand_detection_confidence == 0.7
+        assert settings.segmentation_threshold == 0.6
+        assert settings.view_mode == "overlay"
 
     def test_immutability(self) -> None:
         """Verify CameraSettings is frozen (immutable) to prevent accidental runtime modification."""
@@ -94,6 +102,15 @@ class TestCameraSettings:
             CameraSettings(min_hand_detection_confidence=1.5)
         with pytest.raises(ValueError, match="min_hand_presence_confidence must be between 0.0 and 1.0"):
             CameraSettings(min_hand_presence_confidence=-0.1)
+
+    def test_invalid_segmentation_settings(self) -> None:
+        """Verify invalid segmentation parameters raise ValueError."""
+        with pytest.raises(ValueError, match="segmentation_threshold must be between 0.0 and 1.0"):
+            CameraSettings(segmentation_threshold=1.2)
+        with pytest.raises(ValueError, match="view_mode must be one of"):
+            CameraSettings(view_mode="invalid_mode")
+        with pytest.raises(ValueError, match="segmentation_model_path cannot be empty"):
+            CameraSettings(segmentation_model_path="   ")
 
 
 class TestGetDefaultSettings:
