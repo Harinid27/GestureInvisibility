@@ -1,12 +1,12 @@
 """
 GestureInvisibility - Main Application Entry Point
 ==================================================
-Stage 3: Real-time AI Person Segmentation & Gesture Recognition Dashboard.
+Stage 4: Real-Time Invisibility Effect via Person-Background Compositing.
 
 Usage:
     python main.py
     python main.py --view-mode triptych
-    python main.py --view-mode overlay --threshold 0.6
+    python main.py --view-mode composite
 """
 
 import argparse
@@ -15,6 +15,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import time
 from typing import List, Optional
 
 # --- Virtual Environment Auto-Detection (Trampoline) ---
@@ -34,7 +35,9 @@ if _venv_python.exists():
 import cv2
 
 from config.settings import CameraSettings
+from src.background_manager import BackgroundManager
 from src.camera import CameraManager
+from src.compositor import InvisibilityCompositor
 from src.gesture_detector import GestureDetector
 from src.person_segmenter import PersonSegmenter
 from src.web_streamer import WebStreamer
@@ -45,7 +48,7 @@ logger = logging.getLogger("GestureInvisibility")
 def parse_arguments(args: Optional[List[str]] = None) -> argparse.Namespace:
     """Parse command-line arguments for custom runtime options."""
     parser = argparse.ArgumentParser(
-        description="GestureInvisibility Stage 3: Real-Time AI Person Segmentation"
+        description="GestureInvisibility Stage 4: Real-Time Invisibility Compositing"
     )
     # Stage 1 Camera Arguments
     parser.add_argument(
@@ -119,10 +122,30 @@ def parse_arguments(args: Optional[List[str]] = None) -> argparse.Namespace:
     parser.add_argument(
         "--view-mode",
         type=str,
-        choices=["triptych", "live", "mask", "overlay"],
+        choices=["triptych", "composite", "live", "mask", "overlay"],
         default="triptych",
-        help="Initial visualization layout: 'triptych' (3 panels), 'live', 'mask', or 'overlay'.",
+        help="Initial visualization layout: 'triptych' (3 panels), 'composite', 'live', 'mask', or 'overlay'.",
     )
+
+    # Stage 4 Invisibility & Background Arguments
+    parser.add_argument(
+        "--background-path",
+        type=str,
+        default="data/captured_background.jpg",
+        help="Path to store or load captured empty background image.",
+    )
+    parser.add_argument(
+        "--hard-edges",
+        action="store_true",
+        help="Use hard binary replacement instead of soft Gaussian feathering.",
+    )
+    parser.add_argument(
+        "--feather-radius",
+        type=int,
+        default=5,
+        help="Kernel size for boundary feathering (default: 5).",
+    )
+
     # Web Browser Streaming Options
     parser.add_argument(
         "--web-port",
@@ -144,10 +167,10 @@ def run_pipeline(
     web_port: int = 5000,
     headless: bool = False,
 ) -> int:
-    """Execute the camera acquisition, gesture recognition, and segmentation pipeline.
+    """Execute the camera acquisition, gesture recognition, segmentation, and compositing pipeline.
 
     Args:
-        settings: Verified camera, gesture, and segmentation configuration.
+        settings: Verified camera, gesture, segmentation, and background configuration.
         show_landmarks: Whether to render hand keypoints and skeleton.
         web_port: Port number for browser streaming server.
         headless: If True, skips native OpenCV window and serves only via web browser.
@@ -155,16 +178,27 @@ def run_pipeline(
     Returns:
         Exit status code (0 for clean exit, 1 for fatal error).
     """
-    logger.info("Initializing GestureInvisibility Stage 3 Pipeline...")
+    logger.info("Initializing GestureInvisibility Stage 4 Pipeline...")
 
     camera = CameraManager(settings)
     gesture_detector = GestureDetector(settings)
     person_segmenter = PersonSegmenter(settings)
+    background_manager = BackgroundManager(settings)
+    compositor = InvisibilityCompositor(settings, background_manager)
     web_streamer = WebStreamer(port=web_port)
 
     current_view_mode = settings.view_mode
-    view_modes_cycle = ["triptych", "live", "mask", "overlay"]
+    view_modes_cycle = ["triptych", "composite", "live", "mask", "overlay"]
     current_threshold = settings.segmentation_threshold
+
+    # Transient notification banner management
+    notification_msg = ""
+    notification_expiry = 0.0
+
+    def set_notification(msg: str, duration_sec: float = 3.0) -> None:
+        nonlocal notification_msg, notification_expiry
+        notification_msg = msg
+        notification_expiry = time.time() + duration_sec
 
     try:
         # 1. Initialize camera
@@ -185,13 +219,24 @@ def run_pipeline(
         # 4. Start local web browser streaming server
         web_streamer.start()
 
+        if background_manager.has_background:
+            set_notification("Loaded saved background from disk. Ready!")
+        else:
+            set_notification("STEP OUT OF FRAME & PRESS 'B' TO CAPTURE BACKGROUND", 5.0)
+
         logger.info("=" * 65)
-        logger.info("HOW TO VIEW YOUR LIVE VIDEO STREAM:")
+        logger.info("STAGE 4 KEYBOARD CONTROLS:")
+        logger.info("  [B] Capture empty background (Step out of view first!)")
+        logger.info("  [I] Toggle INVISIBILITY mode (VISIBLE <--> INVISIBLE)")
+        logger.info("  [V] Cycle View (Triptych -> Composite -> Live -> Mask -> Overlay)")
+        logger.info("  [+] / [-] Adjust segmentation threshold")
+        logger.info("  [Q] or [ESC] Clean exit")
+        logger.info("=" * 65)
+        logger.info("VIEWING OPTIONS:")
         if not headless:
-            logger.info("  A) Desktop Window: Look for '%s'", settings.window_title)
-        logger.info("  B) Web Browser:    Open http://localhost:%d in Chrome or Edge", web_port)
+            logger.info("  A) Desktop Window: '%s'", settings.window_title)
+        logger.info("  B) Web Browser:    http://localhost:%d", web_port)
         logger.info("=" * 65)
-        logger.info("Controls: Press 'V' to toggle view modes | 'Q' or 'ESC' to exit")
 
         if not headless:
             cv2.namedWindow(settings.window_title, cv2.WINDOW_AUTOSIZE)
@@ -206,11 +251,11 @@ def run_pipeline(
                 if cv2.waitKey(30) in settings.exit_keys:
                     break
                 continue
-                if cv2.waitKey(30) in settings.exit_keys:
-                    break
-                continue
 
             frame_count += 1
+
+            # Check if active notification banner has expired
+            active_notice = notification_msg if time.time() < notification_expiry else ""
 
             # 1. Gesture Recognition (Stage 2)
             gesture_res = gesture_detector.process_frame(frame)
@@ -220,7 +265,18 @@ def run_pipeline(
                 frame, custom_threshold=current_threshold
             )
 
-            # 3. Prepare View 1: Live Feed with Hand Skeleton & HUD
+            # 3. Person / Background Compositing (Stage 4)
+            composite_frame, was_composited = compositor.composite(
+                frame,
+                seg_res.binary_mask,
+                confidence_mask=seg_res.confidence_mask,
+            )
+
+            # Invisibility status strings for HUD
+            invis_str = "INVISIBLE" if compositor.is_invisible else "VISIBLE"
+            bg_str = "CAPTURED" if background_manager.has_background else "MISSING"
+
+            # 4. Prepare View 1: Live Feed with Hand Skeleton & HUD
             live_feed = (
                 gesture_detector.draw_landmarks(frame, gesture_res)
                 if show_landmarks
@@ -230,44 +286,67 @@ def run_pipeline(
             if settings.show_diagnostics:
                 live_feed = camera.draw_diagnostics(
                     live_feed,
-                    custom_status="Stage 3: AI Person Segmentation",
+                    custom_status="Stage 4: Invisibility Compositing",
                     gesture_status=gesture_res.status_text,
                     raw_gesture=gesture_res.raw_gesture,
                     raw_confidence=gesture_res.raw_score,
                     seg_latency_ms=seg_res.inference_time_ms,
                     view_mode=current_view_mode,
+                    invis_status=invis_str,
+                    bg_status=bg_str,
+                    notification_msg=active_notice,
                 )
 
-            # 4. Prepare View 2: Grayscale Person Binary Mask
+            # 5. Prepare View 2: Grayscale Person Binary Mask
             mask_display = cv2.cvtColor(seg_res.binary_mask, cv2.COLOR_GRAY2BGR)
 
-            # 5. Prepare View 3: Person Segmentation Color Overlay
-            overlay_display = person_segmenter.create_overlay(frame, seg_res.binary_mask)
+            # 6. Prepare View 3: Invisibility Composite Frame (with HUD if in composite-only mode)
+            composite_display = composite_frame.copy()
+            if settings.show_diagnostics and current_view_mode == "composite":
+                composite_display = camera.draw_diagnostics(
+                    composite_display,
+                    custom_status="Stage 4: Invisibility Compositing",
+                    gesture_status=gesture_res.status_text,
+                    raw_gesture=gesture_res.raw_gesture,
+                    raw_confidence=gesture_res.raw_score,
+                    seg_latency_ms=seg_res.inference_time_ms,
+                    view_mode=current_view_mode,
+                    invis_status=invis_str,
+                    bg_status=bg_str,
+                    notification_msg=active_notice,
+                )
 
-            # 6. Compose Final Output according to View Mode
+            # 7. Compose Final Display according to View Mode
             if current_view_mode == "triptych":
+                panel3_title = (
+                    "3. INVISIBILITY COMPOSITE (ACTIVE)"
+                    if compositor.is_invisible
+                    else "3. COMPOSITE PREVIEW (Press 'I' to activate)"
+                )
                 display_frame = person_segmenter.create_triptych(
                     live_feed,
                     seg_res.binary_mask,
-                    overlay_display,
+                    composite_frame,
+                    panel3_title=panel3_title,
                     target_width=1440,
                 )
+            elif current_view_mode == "composite":
+                display_frame = composite_display
             elif current_view_mode == "live":
                 display_frame = live_feed
             elif current_view_mode == "mask":
                 display_frame = mask_display
             elif current_view_mode == "overlay":
-                display_frame = overlay_display
+                display_frame = person_segmenter.create_overlay(frame, seg_res.binary_mask)
             else:
                 display_frame = live_feed
 
-            # Always stream latest processed frame to web browser (http://localhost:5000)
+            # Stream to browser (http://localhost:5000)
             web_streamer.update_frame(display_frame)
 
             if not headless:
                 cv2.imshow(settings.window_title, display_frame)
 
-                # Bring to front on first frame after window is painted
                 if frame_count == 1:
                     try:
                         cv2.setWindowProperty(settings.window_title, cv2.WND_PROP_TOPMOST, 1)
@@ -282,32 +361,58 @@ def run_pipeline(
             # Periodic terminal heartbeat feedback every 60 frames (~2 seconds)
             if frame_count % 60 == 0:
                 logger.info(
-                    "Streaming live | Frame %d | FPS: %4.1f | Seg: %4.1fms | View: %s | Web: http://localhost:%d",
+                    "Live | Frame %d | FPS: %4.1f | Mode: %s | BG: %s | Gesture: %s | Web: http://localhost:%d",
                     frame_count,
                     camera.fps_counter.fps,
-                    seg_res.inference_time_ms,
-                    current_view_mode.upper(),
+                    invis_str,
+                    bg_str,
+                    gesture_res.status_text,
                     web_port,
                 )
+
+            # --- KEYBOARD CONTROLS ---
 
             # Exit on Q or ESC
             if key in settings.exit_keys:
                 logger.info("Exit key pressed (%s). Stopping pipeline...", chr(key) if key < 128 else "ESC")
                 break
 
+            # Capture Empty Background on 'B' or 'b'
+            if key in (ord("b"), ord("B")):
+                success_cap = background_manager.capture(frame)
+                if success_cap:
+                    set_notification("Empty background captured and saved! Press 'I' to disappear.")
+                else:
+                    set_notification("Failed to capture background frame.")
+
+            # Toggle Invisibility Mode on 'I' or 'i'
+            if key in (ord("i"), ord("I")):
+                if not background_manager.has_background:
+                    set_notification("CANNOT DISAPPEAR: Capture background first with [B]!", 4.0)
+                    logger.warning("Invisibility toggle rejected: empty background not yet captured.")
+                else:
+                    new_state = compositor.toggle()
+                    if new_state:
+                        set_notification("INVISIBILITY ACTIVATED! (Person Disappeared)")
+                    else:
+                        set_notification("VISIBLE MODE RESTORED")
+
             # Toggle view mode on 'V' or 'v'
             if key in (ord("v"), ord("V")):
                 current_idx = view_modes_cycle.index(current_view_mode)
                 current_view_mode = view_modes_cycle[(current_idx + 1) % len(view_modes_cycle)]
                 logger.info("View mode switched to: '%s'", current_view_mode.upper())
+                set_notification(f"View mode: {current_view_mode.upper()}")
 
             # Adjust threshold on '+' (or '=') and '-'
             if key in (ord("+"), ord("=")):
                 current_threshold = min(0.95, current_threshold + 0.05)
                 logger.info("Segmentation threshold increased to: %.2f", current_threshold)
+                set_notification(f"Threshold: {current_threshold:.2f}")
             elif key in (ord("-"), ord("_")):
                 current_threshold = max(0.05, current_threshold - 0.05)
                 logger.info("Segmentation threshold decreased to: %.2f", current_threshold)
+                set_notification(f"Threshold: {current_threshold:.2f}")
 
             # Check if user closed the window with [X] button
             if not headless:
@@ -351,6 +456,9 @@ def main() -> None:
             segmentation_model_path=args.segmentation_model,
             segmentation_threshold=args.threshold,
             view_mode=args.view_mode,
+            background_storage_path=args.background_path,
+            invisibility_soft_edges=not args.hard_edges,
+            invisibility_feather_radius=args.feather_radius,
         )
     except ValueError as val_err:
         logger.error("Invalid configuration parameter: %s", val_err)

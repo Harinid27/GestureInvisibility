@@ -173,14 +173,17 @@ class CameraManager:
     def draw_diagnostics(
         self,
         frame: np.ndarray,
-        custom_status: str = "Stage 3: Person Segmentation",
+        custom_status: str = "Stage 4: Invisibility Compositing",
         gesture_status: str = "NO GESTURE",
         raw_gesture: str = "None",
         raw_confidence: float = 0.0,
         seg_latency_ms: float = 0.0,
         view_mode: str = "triptych",
+        invis_status: str = "VISIBLE",
+        bg_status: str = "MISSING",
+        notification_msg: str = "",
     ) -> np.ndarray:
-        """Render informative diagnostic text, gesture status, and segmentation stats.
+        """Render informative diagnostic text, gesture status, segmentation stats, and invisibility state.
 
         Args:
             frame: Raw BGR input frame (numpy.ndarray).
@@ -189,19 +192,38 @@ class CameraManager:
             raw_gesture: Raw classification label from MediaPipe.
             raw_confidence: Confidence score of raw prediction.
             seg_latency_ms: Latency of person segmentation inference in milliseconds.
-            view_mode: Current active view mode ('triptych', 'live', 'mask', 'overlay').
+            view_mode: Current active view mode ('triptych', 'live', 'mask', 'overlay', 'composite').
+            invis_status: Current invisibility mode ('VISIBLE' or 'INVISIBLE').
+            bg_status: Status of empty background ('CAPTURED' or 'MISSING').
+            notification_msg: Optional brief notice banner (e.g. 'Background Captured!').
 
         Returns:
-            Frame with diagnostic overlay and prominent gesture banner rendered.
+            Frame with diagnostic overlay and status banners rendered.
         """
         annotated = frame.copy()
         h, w = annotated.shape[:2]
 
         fps = self.fps_counter.fps
+        is_invisible = (invis_status == "INVISIBLE")
         is_peace_active = (gesture_status == "PEACE SIGN DETECTED")
 
         # 1. Top-Center Prominent Status Banner
-        banner_text = f"[ {gesture_status} ]"
+        if is_invisible:
+            banner_text = "[ INVISIBLE MODE ACTIVE ]"
+            badge_bg_color = (120, 80, 0)      # Rich teal/cyan badge
+            badge_border_color = (255, 200, 0) # Bright cyan border
+            banner_text_color = (255, 255, 255)
+        elif is_peace_active:
+            banner_text = "[ PEACE SIGN DETECTED ]"
+            badge_bg_color = (0, 100, 0)
+            badge_border_color = (0, 255, 0)
+            banner_text_color = (255, 255, 255)
+        else:
+            banner_text = "[ VISIBLE MODE ]"
+            badge_bg_color = (30, 30, 30)
+            badge_border_color = (80, 80, 80)
+            banner_text_color = (180, 180, 180)
+
         font = cv2.FONT_HERSHEY_SIMPLEX
         banner_scale = 0.85
         banner_thickness = 2
@@ -209,8 +231,6 @@ class CameraManager:
         banner_x = max(10, (w - text_w) // 2)
         banner_y = 45
 
-        # Banner background badge
-        badge_bg_color = (0, 100, 0) if is_peace_active else (30, 30, 30)
         cv2.rectangle(
             annotated,
             (banner_x - 14, banner_y - text_h - 12),
@@ -218,7 +238,6 @@ class CameraManager:
             badge_bg_color,
             -1,
         )
-        badge_border_color = (0, 255, 0) if is_peace_active else (80, 80, 80)
         cv2.rectangle(
             annotated,
             (banner_x - 14, banner_y - text_h - 12),
@@ -226,7 +245,6 @@ class CameraManager:
             badge_border_color,
             2,
         )
-        banner_text_color = (255, 255, 255) if is_peace_active else (180, 180, 180)
         cv2.putText(
             annotated,
             banner_text,
@@ -238,19 +256,29 @@ class CameraManager:
             cv2.LINE_AA,
         )
 
+        # Optional Notification Message Bar (below main banner)
+        if notification_msg:
+            (nw, nh), _ = cv2.getTextSize(notification_msg, font, 0.55, 1)
+            nx = max(10, (w - nw) // 2)
+            ny = banner_y + baseline + 32
+            cv2.rectangle(annotated, (nx - 10, ny - nh - 6), (nx + nw + 10, ny + 6), (0, 50, 120), -1)
+            cv2.rectangle(annotated, (nx - 10, ny - nh - 6), (nx + nw + 10, ny + 6), (0, 180, 255), 1)
+            cv2.putText(annotated, notification_msg, (nx, ny), font, 0.55, (0, 220, 255), 1, cv2.LINE_AA)
+
         # 2. Top-Left HUD Info Box
         diagnostics = [
             f"App: {self.settings.window_title}",
             f"Stage: {custom_status}",
+            f"Mode: {invis_status} [Press 'I' to toggle]",
+            f"Background: {bg_status} [Press 'B' to cap]",
             f"Gesture: {gesture_status}",
-            f"Raw: {raw_gesture} ({raw_confidence * 100:.0f}%)",
             f"Seg Latency: {seg_latency_ms:4.1f} ms",
             f"FPS: {fps:5.1f} | Res: {w}x{h}",
-            f"View: {view_mode.upper()} [Press 'V' to toggle]",
-            "Exit: Press 'Q' or ESC",
+            f"View: {view_mode.upper()} [Press 'V' to cycle]",
+            "Controls: [I] Invis | [B] Capture BG | [Q] Exit",
         ]
 
-        box_width = 390
+        box_width = 410
         box_height = 20 + len(diagnostics) * 23
         overlay = annotated.copy()
         cv2.rectangle(
@@ -262,7 +290,7 @@ class CameraManager:
         )
         cv2.addWeighted(overlay, 0.70, annotated, 0.30, 0, annotated)
 
-        font_scale = 0.50
+        font_scale = 0.48
         thickness = 1
         y_offset = 30
 
@@ -270,11 +298,13 @@ class CameraManager:
             color = (220, 220, 220)
             if idx == 0:
                 color = (0, 255, 0)
+            elif "Mode:" in line:
+                color = (0, 255, 255) if is_invisible else (200, 200, 200)
+            elif "Background:" in line:
+                color = (0, 255, 0) if "CAPTURED" in bg_status else (0, 100, 255)
             elif "Gesture:" in line:
                 color = (0, 255, 0) if is_peace_active else (0, 180, 255)
-            elif "View:" in line:
-                color = (255, 200, 0)
-            elif "Exit" in line:
+            elif "Controls:" in line:
                 color = (0, 220, 255)
 
             cv2.putText(

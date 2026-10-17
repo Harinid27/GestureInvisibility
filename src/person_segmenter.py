@@ -275,19 +275,21 @@ class PersonSegmenter:
         self,
         live_frame: np.ndarray,
         binary_mask: np.ndarray,
-        overlay_frame: np.ndarray,
+        third_panel: np.ndarray,
+        panel3_title: str = "3. INVISIBILITY COMPOSITE",
         target_width: int = 1440,
     ) -> np.ndarray:
         """Compose 3 inspection panels side-by-side into a single unified preview image.
 
         Panel 1: Original webcam feed (with hand tracking & HUD).
         Panel 2: Person segmentation mask (grayscale: white person, black background).
-        Panel 3: Segmentation overlay (color tint & boundary outline).
+        Panel 3: Composited output / Invisibility preview or overlay.
 
         Args:
             live_frame: Processed live webcam frame.
             binary_mask: 2D uint8 person mask.
-            overlay_frame: Frame with segmentation overlay applied.
+            third_panel: Frame with composited background or overlay applied.
+            panel3_title: Header title for the 3rd panel.
             target_width: Desired total width of the 3-panel dashboard.
 
         Returns:
@@ -308,7 +310,7 @@ class PersonSegmenter:
         # Resize each panel smoothly
         p1 = cv2.resize(live_frame, (panel_w, panel_h), interpolation=cv2.INTER_AREA)
         p2 = cv2.resize(mask_bgr, (panel_w, panel_h), interpolation=cv2.INTER_NEAREST)
-        p3 = cv2.resize(overlay_frame, (panel_w, panel_h), interpolation=cv2.INTER_AREA)
+        p3 = cv2.resize(third_panel, (panel_w, panel_h), interpolation=cv2.INTER_AREA)
 
         # Render panel title banners at top of each section
         font = cv2.FONT_HERSHEY_SIMPLEX
@@ -322,7 +324,7 @@ class PersonSegmenter:
         titles = [
             "1. LIVE WEBCAM & GESTURES",
             f"2. PERSON MASK (Thresh: {self.settings.segmentation_threshold:.2f})",
-            "3. SEGMENTATION OVERLAY",
+            panel3_title,
         ]
 
         for i, title in enumerate(titles):

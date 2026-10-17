@@ -3,7 +3,7 @@ GestureInvisibility - Settings and Configuration Module
 =======================================================
 This module defines centralized, typed configuration parameters for webcam
 capture, preview window management, runtime diagnostics, MediaPipe
-gesture recognition, and real-time person segmentation.
+gesture recognition, real-time person segmentation, and background compositing.
 
 Separating configuration from application logic adheres to the Single
 Responsibility Principle and makes testing straightforward.
@@ -16,7 +16,7 @@ from typing import Tuple
 
 @dataclass(frozen=True)
 class CameraSettings:
-    """Immutable configuration dataclass for webcam capture, display, gestures, and segmentation.
+    """Immutable configuration dataclass for webcam capture, display, gestures, segmentation, and compositing.
 
     Attributes:
         camera_index: Device index for cv2.VideoCapture (default 0 for primary webcam).
@@ -37,7 +37,11 @@ class CameraSettings:
         segmentation_threshold: Threshold probability for classifying a pixel as person (0.0 to 1.0).
         segmentation_overlay_color: BGR color tuple for segmentation tint overlay (default bright mint).
         segmentation_overlay_alpha: Opacity blending factor for person overlay (0.0 to 1.0).
-        view_mode: Default visualization layout ('triptych', 'live', 'mask', or 'overlay').
+        view_mode: Default visualization layout ('triptych', 'live', 'mask', 'overlay', 'composite').
+        background_storage_path: Path to locally persist captured empty background frame.
+        invisibility_soft_edges: If True, applies Gaussian feathering to mask boundaries to prevent harsh edges.
+        invisibility_feather_radius: Odd integer kernel size for edge feathering (e.g., 5 or 7).
+        default_invisibility_state: Initial invisibility state (False = VISIBLE, True = INVISIBLE).
     """
 
     camera_index: int = 0
@@ -63,6 +67,12 @@ class CameraSettings:
     segmentation_overlay_color: Tuple[int, int, int] = (0, 255, 128)
     segmentation_overlay_alpha: float = 0.45
     view_mode: str = "triptych"
+
+    # Stage 4: Background Compositing & Invisibility Settings
+    background_storage_path: str = "data/captured_background.jpg"
+    invisibility_soft_edges: bool = True
+    invisibility_feather_radius: int = 5
+    default_invisibility_state: bool = False
 
     def __post_init__(self) -> None:
         """Validate configuration parameters upon initialization."""
@@ -101,11 +111,17 @@ class CameraSettings:
             raise ValueError("gesture_model_path cannot be empty or blank")
         if not self.segmentation_model_path.strip():
             raise ValueError("segmentation_model_path cannot be empty or blank")
+        if not self.background_storage_path.strip():
+            raise ValueError("background_storage_path cannot be empty or blank")
         if not self.target_gesture.strip():
             raise ValueError("target_gesture cannot be empty or blank")
-        if self.view_mode not in ("triptych", "live", "mask", "overlay"):
+        if self.view_mode not in ("triptych", "live", "mask", "overlay", "composite"):
             raise ValueError(
-                f"view_mode must be one of ('triptych', 'live', 'mask', 'overlay'), got {self.view_mode}"
+                f"view_mode must be one of ('triptych', 'live', 'mask', 'overlay', 'composite'), got {self.view_mode}"
+            )
+        if self.invisibility_feather_radius < 1 or self.invisibility_feather_radius % 2 == 0:
+            raise ValueError(
+                f"invisibility_feather_radius must be a positive odd integer, got {self.invisibility_feather_radius}"
             )
 
 
@@ -123,6 +139,7 @@ def get_default_settings() -> CameraSettings:
         GESTURE_SEG_MODEL_PATH: str
         GESTURE_SEG_THRESHOLD: float
         GESTURE_VIEW_MODE: str
+        GESTURE_BG_STORAGE_PATH: str
 
     Returns:
         CameraSettings instance populated with default or overridden values.
@@ -139,6 +156,7 @@ def get_default_settings() -> CameraSettings:
     )
     seg_threshold = float(os.environ.get("GESTURE_SEG_THRESHOLD", "0.5"))
     view_mode = os.environ.get("GESTURE_VIEW_MODE", "triptych")
+    bg_storage = os.environ.get("GESTURE_BG_STORAGE_PATH", "data/captured_background.jpg")
 
     return CameraSettings(
         camera_index=camera_index,
@@ -151,4 +169,5 @@ def get_default_settings() -> CameraSettings:
         segmentation_model_path=seg_model_path,
         segmentation_threshold=seg_threshold,
         view_mode=view_mode,
+        background_storage_path=bg_storage,
     )

@@ -6,26 +6,42 @@ This repository is built incrementally across 8 engineering stages.
 
 ---
 
-## Current Status: Stage 3 Completed (Real-Time AI Person Segmentation)
+## Current Status: Stage 4 Completed (Background Capture & Real-Time Disappearance Effect)
 
-### Implemented Features:
+### Implemented Features (Stages 1 to 4):
 - **Webcam Acquisition Engine** (`src/camera.py`): DirectShow-optimized capture on Windows with automatic backend fallback, high-precision smoothed FPS calculation, and graceful resource release.
 - **MediaPipe Gesture Recognition** (`src/gesture_detector.py`): Integrates Google MediaPipe's Gesture Recognizer Tasks API running in `VIDEO` mode with monotonic timestamp tracking.
 - **Dual-Threshold Hysteresis Smoothing** (`GestureSmoother`): Prevents gesture flickering by requiring $N$ consecutive positive frames to activate (default 3 frames) and $M$ consecutive frames of absence to deactivate (default 5 frames).
 - **AI Person Segmentation Engine** (`src/person_segmenter.py`): Integrates MediaPipe's `ImageSegmenter` Tasks API with the landscape-optimized Selfie Segmenter model (`selfie_segmenter_landscape.tflite`) to produce real-time per-pixel body segmentations.
+- **Background Acquisition & Storage Engine** (`src/background_manager.py`):
+  - Captures an empty background frame before sitting down (`B` key).
+  - Validates image dimensions, channels, and non-empty pixel buffers.
+  - Automatically persists the background to `data/captured_background.jpg` so users do not need to recapture on every run.
+  - Dynamically resizes the background buffer if the webcam resolution changes.
+  - Defensively tracks state (`CAPTURED` vs `MISSING`) to prevent activation with uninitialized memory.
+- **Real-Time Invisibility Compositor** (`src/compositor.py`):
+  - Two discrete operational states: `VISIBLE` (standard webcam feed) and `INVISIBLE` (person pixels replaced with stored background).
+  - Keyboard toggle via `I` key (manual control for Stage 4; gesture triggering integrates in Stage 5).
+  - **Soft-edge alpha blending**: Gaussian feathering (5px kernel) along the silhouette boundary to prevent jagged pixel aliasing.
+  - **Hard binary replacement**: Instant pixel replacement for maximum inference throughput.
+  - Safe refusal to activate invisibility when no background is captured, displaying an informative on-screen warning banner.
 - **Multi-View Inspection Dashboard (Triptych)**: Simultaneously displays:
   1. **Live Camera Feed**: Webcam video with real-time hand skeleton keypoints and comprehensive HUD.
   2. **Person Binary Mask**: Grayscale mask where the person is white (`255`) and the background is black (`0`).
-  3. **Segmentation Overlay**: Semi-transparent colored tint (bright mint green) with anti-aliased silhouette boundary contours for inspecting hair, hands, and shoulder boundaries.
+  3. **Invisibility Composite**: Live composited output showing either normal view or person replaced by background.
+- **Dual-Display Architecture**:
+  - Native OpenCV high-DPI desktop window (`GestureInvisibility - Stage 4`).
+  - Zero-dependency local MJPEG browser stream on `http://localhost:5000` (prevents occluded desktop window issues).
 - **Interactive Keyboard Controls**:
+  - `B` / `b`: Capture current frame as empty background.
+  - `I` / `i`: Toggle invisibility on / off.
   - `V` / `v`: Cycle view modes (`Triptych` -> `Live` -> `Mask` -> `Overlay`).
   - `+` / `-`: Dynamically adjust segmentation confidence threshold in real time (increments of $0.05$).
   - `Q` / `ESC`: Clean exit and hardware release.
-- **Automated Test Suite**: 46 comprehensive headless unit tests covering settings validation, FPS smoothing, camera mock failures, hysteresis transitions, mask dimensions, value ranges, and triptych dashboard composition.
+- **Automated Test Suite**: 60 comprehensive headless unit tests covering settings validation, FPS smoothing, camera mock failures, hysteresis transitions, mask dimensions, background validation, disk persistence, and soft/hard compositing math.
 
 ### Pending Stages (Not Yet Implemented):
-- **Stage 4**: Background frame buffer capture, inpainting, and initial disappearance/reappearance effect.
-- **Stage 5**: Gesture-controlled state management and performance optimizations.
+- **Stage 5**: Gesture-controlled state management (linking peace sign to invisibility toggle).
 - **Stage 6**: Virtual camera loopback stream via OBS Studio Virtual Camera.
 - **Stage 7**: Google Meet end-to-end integration and latency optimization.
 - **Stage 8**: Privacy safeguards, automated integration tests, and packaging.
@@ -45,11 +61,37 @@ Both AI models run locally on CPU with zero cloud transmission:
 
 ---
 
-## Prerequisites
+## The Invisibility Compositing Pipeline
 
-- **Operating System**: Windows 10 or Windows 11 (64-bit).
-- **Python**: Python 3.11 (64-bit recommended).
-- **Hardware**: Integrated webcam or external USB camera.
+### 1. Mathematical Formulation
+
+When **INVISIBLE** mode is active, pixels classified as belonging to the person must be replaced with the stored empty background:
+
+#### Hard Binary Replacement:
+$$\text{Output}(x, y) = \begin{cases} \text{Background}(x, y) & \text{if } \text{Mask}(x, y) = 255 \text{ (Person)} \\ \text{LiveFrame}(x, y) & \text{if } \text{Mask}(x, y) = 0 \text{ (Environment)} \end{cases}$$
+
+#### Soft-Edge Alpha Blending (Feathered):
+To eliminate harsh, jagged stair-stepping along curved body contours (hair, arms, clothes), we construct a continuous boundary alpha map:
+$$\alpha(x, y) = G_{\sigma} * \left( \frac{\text{Mask}(x, y)}{255.0} \right)$$
+$$\text{Output}(x, y) = (1.0 - \alpha(x, y)) \cdot \text{LiveFrame}(x, y) + \alpha(x, y) \cdot \text{Background}(x, y)$$
+
+Where $G_{\sigma}$ is a 2D Gaussian smoothing filter with kernel size $K = 5$.
+
+### 2. Trade-Off Analysis: Feathering vs. Haloing (Ghosting)
+
+- **Hard Binary Boundaries**:
+  - *Pros*: Zero blurring overhead; perfectly crisp background reproduction.
+  - *Cons*: Jagged pixel aliasing around shoulders and hair; flickering border noise.
+- **Gaussian Feathering ($K = 5$)**:
+  - *Pros*: Smooth, anti-aliased transitions between live room and stored background.
+  - *Cons*: An excessively large kernel (e.g. $K > 15$) causes a semi-transparent border aura or "ghosting" where the background bleeds into the person's silhouette. Our calibrated $5\text{px}$ kernel provides ideal anti-aliasing without visible halos.
+
+### 3. Lighting Shifts & Camera Movement Limitations
+
+Real-world computer-vision invisibility depends on the assumption that the empty background remains static:
+1. **Dynamic Lighting**: If sunlight shifts or an overhead lamp is toggled after capturing the background, the reconstructed background region may appear brighter or darker than the surrounding live room. Press `B` to refresh the background.
+2. **Camera Shake & Auto-Exposure**: If the webcam is bumped or auto-exposure/white-balance changes, seam artifacts will appear at the mask boundary. Fix webcam exposure in Windows camera settings for best results.
+3. **Shadows**: Shadows cast onto walls or desks by the user while sitting down will vanish abruptly during invisibility, which can look slightly unnatural.
 
 ---
 
@@ -79,7 +121,7 @@ python -m pip install -r requirements.txt
 
 ---
 
-## Running Stage 3 (Person Segmentation & Gesture Dashboard)
+## Running Stage 4 (Background Capture & Invisibility)
 
 Launch the interactive real-time application:
 ```powershell
@@ -87,44 +129,21 @@ python main.py
 ```
 *(Or run `.\run.bat` or `.\run.ps1`)*
 
+### Workflow for Testing Invisibility:
+1. **Launch the application**: Run `python main.py`.
+2. **Step out of camera view**: Ensure the camera sees only the empty room/chair.
+3. **Capture background**: Press the **`B`** key. You will see a banner: `[CAPTURED] Empty background saved!` and the HUD will update to `BG: CAPTURED (1280x720)`.
+4. **Sit back down**: Return to your normal seat in front of the camera.
+5. **Toggle Invisibility**: Press the **`I`** key. You will see `INVISIBILITY: ON (INVISIBLE)` and your body will disappear, seamlessly revealing the empty room behind you!
+6. **Toggle Back**: Press **`I`** again to return to `INVISIBILITY: OFF (VISIBLE)`.
+7. **View in Browser**: Open `http://localhost:5000` in Google Chrome or Microsoft Edge to watch the live feed without window occlusion.
+
 ### Interactive Controls
-- **Toggle View (`V` key)**: Switch between:
-  - `TRIPTYCH` (Default): All 3 panels displayed side-by-side.
-  - `LIVE`: Full-resolution camera feed with hand tracking HUD.
-  - `MASK`: Full-resolution grayscale person mask.
-  - `OVERLAY`: Full-resolution color tint overlay.
-- **Adjust Threshold (`+` / `-` keys)**: Increase or decrease the segmentation confidence threshold (default `0.50`).
-- **Exit (`Q` or `ESC` key)**: Safely closes the stream and releases the webcam.
-
----
-
-## What is Person Segmentation?
-
-Person segmentation (or semantic selfie segmentation) is a computer-vision technique where a neural network classifies **every individual pixel** in an image as either belonging to a human body or belonging to the background environment:
-
-```text
-Input Frame [720, 1280, 3]  ==>  Neural Network  ==>  Confidence Mask [720, 1280]  ==>  Binary Mask [720, 1280]
-     (RGB Pixels)               (MobileNetV3)          (Probabilities 0.0 - 1.0)        (0 = Back, 255 = Person)
-```
-
-### Why Confidence Masks Differ From Binary Boundaries
-MediaPipe's segmentation model produces a **continuous confidence score** ($P \in [0.0, 1.0]$) per pixel:
-- Pixels in the core of the torso have confidence near $0.99$.
-- Empty background wall pixels have confidence near $0.01$.
-- Boundary pixels (hair strands, finger edges, loose fabric) have intermediate values (e.g., $0.4 - 0.7$).
-
-By applying a threshold $T$ (default $0.5$):
-$$\text{Mask}(x, y) = \begin{cases} 255 & \text{if } P(x, y) \ge T \\ 0 & \text{otherwise} \end{cases}$$
-
----
-
-## Inspecting Segmentation Quality Around Key Regions
-
-When viewing the 3-panel dashboard (`python main.py`), look closely at:
-1. **Hair & Head Silhouette**: Fine hairs can exhibit semi-transparency or pixel fringing. Adjusting threshold with `+` / `-` lets you see how hair edges soften or tighten.
-2. **Shoulders & Clothing**: If your shirt color is nearly identical to your background wall, low-contrast edges can occasionally indent.
-3. **Hands & Fingers**: When showing the Peace sign, verify that extended fingers are cleanly included inside the white mask without clipping.
-4. **Arm-to-Torso Negative Space**: Observe the background visible in the gap between your arm and side; the model should correctly mark that gap as black background ($0$).
+- **`B` / `b`**: Capture current webcam frame as the empty background.
+- **`I` / `i`**: Toggle invisibility on / off.
+- **`V` / `v`**: Cycle view modes (`TRIPTYCH` -> `LIVE` -> `MASK` -> `OVERLAY`).
+- **`+` / `-`**: Adjust segmentation confidence threshold (default `0.50`).
+- **`Q` or `ESC`**: Safely exit the application.
 
 ---
 
@@ -135,20 +154,9 @@ All tests run headlessly without physical hardware:
 pytest -v
 ```
 
-This runs **46 automated tests** validating:
-1. Mask spatial dimensions and alignment with arbitrary frame resolutions.
-2. Mask value ranges (`float32` in $[0.0, 1.0]$, `uint8` in $\{0, 255\}$).
-3. Robust handling of missing, empty, or malformed input frames.
-4. Dynamic thresholding behavior across various confidence cutoffs ($0.2, 0.5, 0.8$).
-5. Overlay blending, boundary contour tracing, and non-mutation of input arrays.
-6. 3-panel Triptych horizontal compositing and header rendering.
-7. Model file caching and download error handling.
-8. Stage 1 camera settings, FPS counter, and Stage 2 gesture smoother hysteresis.
-
----
-
-## Known Computer-Vision Limitations (Stage 3)
-
-1. **Low Contrast / Similar Clothing**: If wearing a black shirt against a black chair or dark background, boundary discrimination is reduced.
-2. **Loose Fabric & Extreme Motion**: Rapid movement introduces motion blur, softening edge certainty for 1–2 frames.
-3. **Fine Hair Strands**: Ultra-thin individual hair strands cannot be captured at the model's internal inference resolution without slight haloing.
+This runs **60 automated tests** validating:
+1. `TestCameraManager`: Camera initialization, FPS smoothing, DirectShow backend, fallback recovery.
+2. `TestGestureDetector`: Model downloads, Victory gesture recognition, timestamp tracking, hysteresis smoothing.
+3. `TestPersonSegmenter`: Confidence masks, binary thresholding, dimension alignment, triptych composition.
+4. `TestBackgroundManager`: Valid capture, empty frame rejection, disk persistence, dimension auto-resizing.
+5. `TestInvisibilityCompositor`: Invisibility state guard, live frame passthrough, hard vs. soft compositing, Gaussian feathering gradients.
