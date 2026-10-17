@@ -1,4 +1,7 @@
 # Stage 1: Core dependencies for webcam capture, testing, and settings
-opencv-python>=4.8.0.76,<5.0.0.0
-numpy>=1.24.0,<2.0.0
+opencv-python>=4.8.0.76
+numpy>=1.24.0
 pytest>=8.0.0
+
+# Stage 2: Real-time hand tracking and gesture recognition
+mediapipe>=0.10.14

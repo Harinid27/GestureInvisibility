@@ -84,6 +84,23 @@ class TestCameraManager:
         # Original dummy_frame must remain unmodified (defensive copy)
         assert np.all(dummy_frame == 0)
 
+    def test_draw_diagnostics_with_active_gesture(
+        self, default_settings: CameraSettings
+    ) -> None:
+        """Verify draw_diagnostics renders active PEACE SIGN DETECTED status banner."""
+        cam = CameraManager(default_settings)
+        dummy_frame = np.zeros((720, 1280, 3), dtype=np.uint8)
+
+        annotated = cam.draw_diagnostics(
+            dummy_frame,
+            custom_status="Stage 2: Gesture Detection",
+            gesture_status="PEACE SIGN DETECTED",
+            raw_gesture="Victory",
+            raw_confidence=0.95,
+        )
+        assert annotated.shape == dummy_frame.shape
+        assert np.any(annotated > 0)
+
     @patch("cv2.VideoCapture")
     def test_open_failure_handling(
         self, mock_cv2_capture: MagicMock, default_settings: CameraSettings

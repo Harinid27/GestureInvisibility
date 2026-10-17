@@ -29,3 +29,7 @@ $RECYCLE.BIN/
 temp/
 captures/
 *.log
+
+# Model weights (auto-downloaded from official URLs)
+models/*.task
+models/*.tflite

@@ -23,6 +23,12 @@ class TestCameraSettings:
         assert ord("q") in settings.exit_keys
         assert ord("Q") in settings.exit_keys
         assert 27 in settings.exit_keys  # ESC key
+        # Stage 2 defaults
+        assert settings.gesture_model_path == "models/gesture_recognizer.task"
+        assert settings.gesture_activation_frames == 3
+        assert settings.gesture_deactivation_frames == 5
+        assert settings.target_gesture == "Victory"
+        assert settings.min_hand_detection_confidence == 0.5
 
     def test_custom_valid_values(self) -> None:
         """Verify custom configurations can be instantiated."""
@@ -33,6 +39,9 @@ class TestCameraSettings:
             target_fps=60,
             window_title="Custom Title",
             show_diagnostics=False,
+            gesture_activation_frames=2,
+            gesture_deactivation_frames=4,
+            min_hand_detection_confidence=0.7,
         )
         assert settings.camera_index == 1
         assert settings.frame_width == 640
@@ -40,6 +49,9 @@ class TestCameraSettings:
         assert settings.target_fps == 60
         assert settings.window_title == "Custom Title"
         assert settings.show_diagnostics is False
+        assert settings.gesture_activation_frames == 2
+        assert settings.gesture_deactivation_frames == 4
+        assert settings.min_hand_detection_confidence == 0.7
 
     def test_immutability(self) -> None:
         """Verify CameraSettings is frozen (immutable) to prevent accidental runtime modification."""
@@ -68,6 +80,20 @@ class TestCameraSettings:
         """Verify empty window title raises ValueError."""
         with pytest.raises(ValueError, match="window_title cannot be empty"):
             CameraSettings(window_title="   ")
+
+    def test_invalid_gesture_thresholds(self) -> None:
+        """Verify non-positive gesture threshold frames raise ValueError."""
+        with pytest.raises(ValueError, match="gesture_activation_frames must be >= 1"):
+            CameraSettings(gesture_activation_frames=0)
+        with pytest.raises(ValueError, match="gesture_deactivation_frames must be >= 1"):
+            CameraSettings(gesture_deactivation_frames=-2)
+
+    def test_invalid_confidence_scores(self) -> None:
+        """Verify out-of-range confidence scores raise ValueError."""
+        with pytest.raises(ValueError, match="min_hand_detection_confidence must be between 0.0 and 1.0"):
+            CameraSettings(min_hand_detection_confidence=1.5)
+        with pytest.raises(ValueError, match="min_hand_presence_confidence must be between 0.0 and 1.0"):
+            CameraSettings(min_hand_presence_confidence=-0.1)
 
 
 class TestGetDefaultSettings:

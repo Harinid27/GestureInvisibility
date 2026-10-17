@@ -173,31 +173,79 @@ class CameraManager:
     def draw_diagnostics(
         self,
         frame: np.ndarray,
-        custom_status: str = "Stage 1: Live Preview",
+        custom_status: str = "Stage 2: Gesture Detection",
+        gesture_status: str = "NO GESTURE",
+        raw_gesture: str = "None",
+        raw_confidence: float = 0.0,
     ) -> np.ndarray:
-        """Render informative diagnostic text onto a copy of the frame.
+        """Render informative diagnostic text and gesture status onto a copy of the frame.
 
         Args:
             frame: Raw BGR input frame (numpy.ndarray).
-            custom_status: Short string indicating the pipeline stage or mode.
+            custom_status: Short string indicating the pipeline stage.
+            gesture_status: Current confirmed status ('PEACE SIGN DETECTED' or 'NO GESTURE').
+            raw_gesture: Raw classification label from MediaPipe.
+            raw_confidence: Confidence score of raw prediction.
 
         Returns:
-            Frame with diagnostic overlay rendered.
+            Frame with diagnostic overlay and prominent gesture banner rendered.
         """
         annotated = frame.copy()
         h, w = annotated.shape[:2]
 
         fps = self.fps_counter.fps
+        is_peace_active = (gesture_status == "PEACE SIGN DETECTED")
+
+        # 1. Top-Center Prominent Status Banner
+        banner_text = f"[ {gesture_status} ]"
+        font = cv2.FONT_HERSHEY_SIMPLEX
+        banner_scale = 0.85
+        banner_thickness = 2
+        (text_w, text_h), baseline = cv2.getTextSize(banner_text, font, banner_scale, banner_thickness)
+        banner_x = max(10, (w - text_w) // 2)
+        banner_y = 45
+
+        # Banner background badge
+        badge_bg_color = (0, 100, 0) if is_peace_active else (30, 30, 30)
+        cv2.rectangle(
+            annotated,
+            (banner_x - 14, banner_y - text_h - 12),
+            (banner_x + text_w + 14, banner_y + baseline + 10),
+            badge_bg_color,
+            -1,
+        )
+        badge_border_color = (0, 255, 0) if is_peace_active else (80, 80, 80)
+        cv2.rectangle(
+            annotated,
+            (banner_x - 14, banner_y - text_h - 12),
+            (banner_x + text_w + 14, banner_y + baseline + 10),
+            badge_border_color,
+            2,
+        )
+        banner_text_color = (255, 255, 255) if is_peace_active else (180, 180, 180)
+        cv2.putText(
+            annotated,
+            banner_text,
+            (banner_x, banner_y),
+            font,
+            banner_scale,
+            banner_text_color,
+            banner_thickness,
+            cv2.LINE_AA,
+        )
+
+        # 2. Top-Left HUD Info Box
         diagnostics = [
             f"App: {self.settings.window_title}",
-            f"Mode: {custom_status}",
+            f"Stage: {custom_status}",
+            f"Status: {gesture_status}",
+            f"Raw: {raw_gesture} ({raw_confidence * 100:.0f}%)",
             f"FPS: {fps:5.1f} | Res: {w}x{h}",
             "Exit: Press 'Q' or ESC",
         ]
 
-        # Draw semi-transparent background box for readability against any background
-        box_width = 340
-        box_height = 20 + len(diagnostics) * 26
+        box_width = 370
+        box_height = 20 + len(diagnostics) * 24
         overlay = annotated.copy()
         cv2.rectangle(
             overlay,
@@ -206,23 +254,25 @@ class CameraManager:
             (20, 20, 20),
             thickness=-1,
         )
-        # Alpha blending: 60% opacity for diagnostic banner
-        cv2.addWeighted(overlay, 0.65, annotated, 0.35, 0, annotated)
+        cv2.addWeighted(overlay, 0.70, annotated, 0.30, 0, annotated)
 
-        # Draw text lines
-        font = cv2.FONT_HERSHEY_SIMPLEX
-        font_scale = 0.55
+        font_scale = 0.52
         thickness = 1
-        y_offset = 32
+        y_offset = 30
 
         for idx, line in enumerate(diagnostics):
-            color = (0, 255, 0) if idx == 0 else (220, 220, 220)
-            if "Exit" in line:
-                color = (0, 220, 255)  # Bright amber/yellow for instructions
+            color = (220, 220, 220)
+            if idx == 0:
+                color = (0, 255, 0)
+            elif "Status:" in line:
+                color = (0, 255, 0) if is_peace_active else (0, 180, 255)
+            elif "Exit" in line:
+                color = (0, 220, 255)
+
             cv2.putText(
                 annotated,
                 line,
-                (20, y_offset + (idx * 24)),
+                (20, y_offset + (idx * 23)),
                 font,
                 font_scale,
                 color,
