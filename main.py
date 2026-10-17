@@ -133,18 +133,16 @@ def run_pipeline(settings: CameraSettings, show_landmarks: bool = True) -> int:
             logger.error("Unable to initialize MediaPipe Gesture Recognizer. Aborting.")
             return 1
 
-        cv2.namedWindow(settings.window_title, cv2.WINDOW_NORMAL)
-        cv2.resizeWindow(settings.window_title, settings.frame_width, settings.frame_height)
-        try:
-            # Force window to the foreground so it doesn't get hidden behind terminal
-            cv2.setWindowProperty(settings.window_title, cv2.WND_PROP_TOPMOST, 1)
-        except Exception:
-            pass
+        # Create window with auto-sizing to prevent 0x0 collapsed windows
+        cv2.namedWindow(settings.window_title, cv2.WINDOW_AUTOSIZE)
+        # Position window near top-left of primary screen (80, 80)
+        cv2.moveWindow(settings.window_title, 80, 80)
 
         logger.info(
             "Live gesture recognition active. Show a Peace/Victory sign to test! (Press 'Q' or 'ESC' to exit)."
         )
 
+        frame_count = 0
         while camera.is_opened():
             success, frame = camera.read_frame()
 
@@ -153,6 +151,8 @@ def run_pipeline(settings: CameraSettings, show_landmarks: bool = True) -> int:
                 if cv2.waitKey(30) in settings.exit_keys:
                     break
                 continue
+
+            frame_count += 1
 
             # Run real-time gesture recognition (synchronous VIDEO mode)
             gesture_res = gesture_detector.process_frame(frame)
@@ -179,18 +179,37 @@ def run_pipeline(settings: CameraSettings, show_landmarks: bool = True) -> int:
 
             cv2.imshow(settings.window_title, display_frame)
 
+            # Bring to front on first frame after window is painted
+            if frame_count == 1:
+                try:
+                    cv2.setWindowProperty(settings.window_title, cv2.WND_PROP_TOPMOST, 1)
+                except Exception:
+                    pass
+
+            # Periodic terminal heartbeat feedback every 60 frames (~2 seconds)
+            if frame_count % 60 == 0:
+                logger.info(
+                    "Streaming live | Frame %d | FPS: %4.1f | Status: %s | Window: '%s'",
+                    frame_count,
+                    camera.fps_counter.fps,
+                    gesture_res.status_text,
+                    settings.window_title,
+                )
+
             key = cv2.waitKey(1) & 0xFF
 
-            # Exit on Q, ESC, or window close button
+            # Exit on Q or ESC
             if key in settings.exit_keys:
                 logger.info("Exit key pressed (%s). Stopping pipeline...", chr(key) if key < 128 else "ESC")
                 break
 
+            # Check if user clicked window close button [X]
             try:
-                if cv2.getWindowProperty(settings.window_title, cv2.WND_PROP_VISIBLE) < 1:
+                if cv2.getWindowProperty(settings.window_title, cv2.WND_PROP_AUTOSIZE) < 0:
                     logger.info("Window close button clicked. Exiting...")
                     break
-            except cv2.error:
+            except Exception:
+                logger.info("Window closed by user. Exiting...")
                 break
 
         return 0
