@@ -121,10 +121,11 @@ def parse_arguments(args: Optional[List[str]] = None) -> argparse.Namespace:
     )
     parser.add_argument(
         "--view-mode",
+        "--view",
         type=str,
         choices=["triptych", "composite", "live", "mask", "overlay"],
         default="triptych",
-        help="Initial visualization layout: 'triptych' (3 panels), 'composite', 'live', 'mask', or 'overlay'.",
+        help="Initial visualization layout: 'triptych' (3 panels), 'composite' (1 screen), 'live', 'mask', or 'overlay'.",
     )
 
     # Stage 4 Invisibility & Background Arguments
@@ -265,16 +266,33 @@ def run_pipeline(
                 frame, custom_threshold=current_threshold
             )
 
-            # 3. Person / Background Compositing (Stage 4)
+            # 3. Person / Background Compositing (Gesture-Activated & Manual Toggle)
+            gesture_active = gesture_res.is_confirmed
+            should_disappear = gesture_active or compositor.is_invisible
+
+            # If user shows peace sign but has not captured background, provide guidance
+            if gesture_active and not background_manager.has_background:
+                if frame_count % 45 == 0:
+                    set_notification("PEACE SIGN DETECTED! Step aside & press [B] to capture background first!", 2.5)
+
             composite_frame, was_composited = compositor.composite(
                 frame,
                 seg_res.binary_mask,
                 confidence_mask=seg_res.confidence_mask,
+                force_invisible=should_disappear,
             )
 
             # Invisibility status strings for HUD
-            invis_str = "INVISIBLE" if compositor.is_invisible else "VISIBLE"
-            bg_str = "CAPTURED" if background_manager.has_background else "MISSING"
+            if gesture_active and background_manager.has_background:
+                invis_str = "INVISIBLE (PEACE SIGN)"
+            elif compositor.is_invisible and background_manager.has_background:
+                invis_str = "INVISIBLE (MANUAL 'I')"
+            elif should_disappear and not background_manager.has_background:
+                invis_str = "BLOCKED (CAPTURE BG FIRST)"
+            else:
+                invis_str = "VISIBLE"
+
+            bg_str = "CAPTURED" if background_manager.has_background else "MISSING (Press 'B')"
 
             # 4. Prepare View 1: Live Feed with Hand Skeleton & HUD
             live_feed = (
@@ -318,11 +336,13 @@ def run_pipeline(
 
             # 7. Compose Final Display according to View Mode
             if current_view_mode == "triptych":
-                panel3_title = (
-                    "3. INVISIBILITY COMPOSITE (ACTIVE)"
-                    if compositor.is_invisible
-                    else "3. COMPOSITE PREVIEW (Press 'I' to activate)"
-                )
+                if should_disappear and background_manager.has_background:
+                    panel3_title = "3. INVISIBILITY COMPOSITE (ACTIVE: DISAPPEARED)"
+                elif not background_manager.has_background:
+                    panel3_title = "3. COMPOSITE (Step aside & press 'B' to capture)"
+                else:
+                    panel3_title = "3. COMPOSITE PREVIEW (Show Peace Sign or 'I')"
+
                 display_frame = person_segmenter.create_triptych(
                     live_feed,
                     seg_res.binary_mask,
@@ -381,7 +401,7 @@ def run_pipeline(
             if key in (ord("b"), ord("B")):
                 success_cap = background_manager.capture(frame)
                 if success_cap:
-                    set_notification("Empty background captured and saved! Press 'I' to disappear.")
+                    set_notification("Empty background captured! Show PEACE SIGN or press 'I' to disappear!", 4.0)
                 else:
                     set_notification("Failed to capture background frame.")
 
