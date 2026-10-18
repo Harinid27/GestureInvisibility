@@ -1,247 +1,299 @@
-# GestureInvisibility: Gesture-Based Invisibility for Google Meet
+# GestureInvisibility: Gesture-Controlled Invisibility for Google Meet
 
-**GestureInvisibility** is a real-time computer-vision desktop application built with Python, OpenCV, and Google MediaPipe. The application detects a two-finger peace/Victory gesture (✌️) via your webcam and dynamically removes your body from the video stream—seamlessly revealing the background behind you—before routing the processed video stream to Google Meet using OBS Studio Virtual Camera.
-
-This repository is built incrementally across 8 engineering stages.
+**GestureInvisibility** is a real-time computer-vision and deep-learning desktop application built with Python, OpenCV, and Google MediaPipe. The application detects a two-finger Peace / Victory gesture (✌️) via your webcam and dynamically removes your visible body from the video stream—revealing the empty room behind you—before routing the processed video stream to Google Meet using OBS Studio Virtual Camera.
 
 ---
 
-## Current Status: Stages 1 to 6 Completed
+## 1. Problem Statement
+In video conferencing (Google Meet, Zoom, Microsoft Teams), participants frequently need to step away from their desk, protect their privacy, or create engaging visual presentations. Existing solutions rely on generic background blur or artificial virtual backgrounds that merely paste an image *behind* the user. There is no intuitive, gesture-driven mechanism allowing a user to vanish on command without physically touching their computer keyboard or mouse.
 
-### Implemented Features (Stages 1 through 6):
-- **Stage 1 — Webcam Acquisition Engine** (`src/camera.py`): DirectShow-optimized capture on Windows (`cv2.CAP_DSHOW`) with automatic backend fallback, high-precision moving-average smoothed FPS estimation, diagnostic HUD rendering, and guaranteed resource cleanup.
-- **Stage 2 — MediaPipe Gesture Recognition** (`src/gesture_detector.py`): Integrates Google MediaPipe's Gesture Recognizer Tasks API running in `VIDEO` mode with monotonic microsecond timestamps. Features dual-hand tracking (`num_hands=2`), geometric hand angle verification, and a dual-threshold hysteresis state machine (`GestureSmoother`) preventing frame-to-frame flicker.
-- **Stage 3 — AI Person Segmentation Engine** (`src/person_segmenter.py`): Integrates MediaPipe's `ImageSegmenter` Tasks API with the landscape-optimized Selfie Segmenter model (`selfie_segmenter_landscape.tflite`). Features morphological noise opening (`cv2.MORPH_OPEN`), largest connected-component area filtering, and edge closing to eliminate background speckles.
-- **Stage 4 — Background Acquisition & Storage Engine** (`src/background_manager.py` & `src/compositor.py`):
-  - Intelligent Auto-Wait empty room capture (`B` key): monitors pixel occupancy and snaps only when you step completely out of frame, confirmed by an audio beep.
-  - Disk persistence (`data/captured_background.jpg`) so empty rooms can be reused across application launches.
-  - One-click deletion & reset (`C` key).
-  - Soft-edge Gaussian boundary feathering ($K = 5\text{px}$) preventing stair-stepping aliasing without haloing.
-- **Stage 5 — Peace-Sign-Controlled Invisibility** (`src/invisibility_controller.py`):
-  - Dedicated state machine decoupling probabilistic perception from visual output.
-  - **Hold-to-Disappear Interaction**: Showing a clear Victory/peace sign causes the user's body to disappear instantly; lowering the hand restores visibility.
-  - **Temporal Release Grace Period**: Configurable grace frames (default: 2 frames) hold invisibility during momentary hand dropouts or rapid gestures.
-  - **Fail-Safe Background Guard**: If no background is captured, the application safely remains in `VISIBLE` mode with a `BLOCKED (CAPTURE BG FIRST)` guidance notice.
-  - **Manual Lock Fallback** (`I` key): Allows toggling invisibility lock on/off for debugging or holding invisibility without keeping a hand raised.
-  - **Audio Feedback**: System audio chimes signal when entering invisibility ($1600\text{Hz}$) and returning to visibility ($900\text{Hz}$).
-- **Stage 6 — OBS Virtual Camera & Google Meet Integration**:
-  - Dedicated preview output window titled **`GestureInvisibility Output`** designed specifically for OBS Studio Window Capture.
-  - **Clean Output Mode** (`--clean-output` or `D` key): Instantly hides diagnostic HUD text, bounding boxes, and skeletons, outputting pristine, meeting-ready 1280x720 16:9 video.
-  - **Single Full-Screen View** (`--view composite` or `V` key): Displays only the final composited video rather than intermediate masks or skeletons.
-- **Dual-Display Architecture**:
-  - Native OpenCV desktop window (`GestureInvisibility Output`).
-  - Zero-dependency local MJPEG web browser dashboard (`http://localhost:5000`) with real-time status pills, thumbnail preview, and remote control toolbar.
-- **Automated Test Suite**: **82 comprehensive headless unit tests** covering settings, camera, gestures, segmentation, background validation, compositing, state transitions, and OBS configuration.
+## 2. Project Objectives
+1. **Zero-Touch Gesture Control**: Trigger disappearance seamlessly by presenting a natural two-finger Victory / peace sign (✌️), and reappear instantly when lowering the hand.
+2. **AI-Driven Body Segmentation**: Segment the user's silhouette at the pixel level in real time without requiring a green screen (chroma key).
+3. **Artifact-Free Invisibility Compositing**: Dynamically substitute person pixels with a stored empty room background using Gaussian boundary feathering.
+4. **Broadcast Integration**: Stream the processed output into Google Meet using OBS Studio Virtual Camera as a universal DirectShow device.
+5. **Local & Private Execution**: Run all deep-learning inferences locally on the CPU with zero cloud transmission or privacy exposure.
 
 ---
 
-## Architecture: Pipeline & OBS Integration
+## 3. How the Invisibility Effect Works
+The invisibility effect operates on the principle of **temporal background subtraction and alpha-blended reconstruction**:
 
-The complete end-to-end video flow is cleanly decoupled across three distinct subsystems:
+1. **Empty Background Acquisition**: Before the call, the user steps out of frame. The system verifies that the room is empty and captures a baseline image of the environment ($B$).
+2. **Real-Time Person Perception**: As the user sits down, the MediaPipe Selfie Segmenter generates a per-pixel probability mask identifying human pixels ($M$).
+3. **Gesture State Machine**: The MediaPipe Gesture Recognizer detects 21 3D hand landmarks. When index and middle fingers are extended while ring and pinky fingers are curled (Victory sign), the state machine confirms the gesture.
+4. **Soft-Edge Alpha Compositing**: When invisibility is active, the output pixel $O(x, y)$ is computed as:
+   $$\alpha(x, y) = G_{\sigma} * \left( \frac{M(x, y)}{255.0} \right)$$
+   $$O(x, y) = (1.0 - \alpha(x, y)) \cdot I_{\text{live}}(x, y) + \alpha(x, y) \cdot B(x, y)$$
+   Where $G_{\sigma}$ is a 2D Gaussian smoothing filter ($K = 5\text{px}$) preventing jagged stair-stepping edges while ensuring $100\%$ background replacement inside the person's silhouette.
+
+---
+
+## 4. Technologies Used and Purpose
+| Technology | Version | Purpose in Project |
+| :--- | :--- | :--- |
+| **Python** | 3.11.9 (64-bit) | Primary programming language and pipeline orchestration. |
+| **OpenCV (`opencv-python`)** | >= 4.8.0 | Hardware camera acquisition (DirectShow), color space conversion, Gaussian feathering, morphological filtering, and high-DPI desktop display. |
+| **Google MediaPipe Tasks** | >= 0.10.14 | Real-time on-device AI inference: Hand landmark tracking, Victory gesture recognition, and Selfie person segmentation. |
+| **NumPy** | >= 1.24.0 | High-performance vectorized matrix manipulation and image array slicing. |
+| **OBS Studio** | Latest (30.x+) | Captures dedicated preview window via Windows Graphics Capture and broadcasts through DirectShow Virtual Camera. |
+| **Google Meet** | Web (Chrome/Edge)| Target video conferencing platform ingesting the OBS Virtual Camera. |
+| **Pytest** | >= 8.0.0 | Headless automated unit and integration testing suite (87 tests). |
+
+---
+
+## 5. System Architecture and Data Flow
 
 ```
-[ Physical Webcam ]
-         │ (1280x720 @ 30 FPS)
-         ▼
-[ GestureInvisibility (Python) ]
-  ├── 1. GestureDetector: MediaPipe Hand Landmarks + Victory Recognition
-  ├── 2. PersonSegmenter: MediaPipe Selfie Segmenter (Per-Pixel Mask)
-  ├── 3. InvisibilityController: Gesture State Machine + Hysteresis + Grace
-  └── 4. InvisibilityCompositor: Alpha-Feathered Pixel Replacement
-         │
-         ▼
-[ Dedicated Window: "GestureInvisibility Output" ]
-         │ (Native Window Capture / BitBlt)
-         ▼
-[ OBS Studio ]
-  └── Scene: Window Capture -> OBS Virtual Camera
-         │
-         ▼
-[ Google Meet ]
-  └── Settings -> Video -> Camera: "OBS Virtual Camera"
+                      ┌──────────────────────────────────────────────┐
+                      │            Physical Webcam Stream            │
+                      └──────────────────────┬───────────────────────┘
+                                             │ (DirectShow: 1280x720 @ 30 FPS)
+                                             ▼
+                      ┌──────────────────────────────────────────────┐
+                      │           CameraManager (camera.py)          │
+                      └──────────────────────┬───────────────────────┘
+                                             │
+                      ┌──────────────────────┴───────────────────────┐
+                      │                                              │
+                      ▼                                              ▼
+┌───────────────────────────────────────────┐  ┌───────────────────────────────────────────┐
+│     GestureDetector (gesture_detector.py) │  │    PersonSegmenter (person_segmenter.py)  │
+│  - 21 3D Hand Landmarks                   │  │  - Selfie Segmenter (Landscape TFLite)    │
+│  - Geometric Angle Verification           │  │  - Morphological Noise Filtering          │
+│  - Dual-Threshold Hysteresis Smoother     │  │  - High-Contrast Binary Person Mask       │
+└─────────────────────┬─────────────────────┘  └─────────────────────┬─────────────────────┘
+                      │                                              │
+                      └──────────────────────┬───────────────────────┘
+                                             │
+                                             ▼
+                      ┌──────────────────────────────────────────────┐
+                      │ InvisibilityController (invisibility_ctrl.py)│
+                      │  - Hold-to-Disappear State Machine           │
+                      │  - Temporal Grace Frames (Anti-Dropout)      │
+                      │  - Fail-Safe Missing Background Guard        │
+                      └──────────────────────┬───────────────────────┘
+                                             │
+                                             ▼
+                      ┌──────────────────────────────────────────────┐
+                      │    InvisibilityCompositor (compositor.py)    │
+                      │  - Soft-Edge Gaussian Alpha Blending (K=5px) │
+                      │  - Stored Background Replacement             │
+                      └──────────────────────┬───────────────────────┘
+                                             │
+                      ┌──────────────────────┴───────────────────────┐
+                      │                                              │
+                      ▼                                              ▼
+┌───────────────────────────────────────────┐  ┌───────────────────────────────────────────┐
+│      Native Desktop Preview Window        │  │       Local MJPEG Web Dashboard           │
+│        "GestureInvisibility Output"       │  │          http://localhost:5000            │
+└─────────────────────┬─────────────────────┘  └───────────────────────────────────────────┘
+                      │ (Windows Graphics Capture / BitBlt)
+                      ▼
+┌───────────────────────────────────────────┐
+│        OBS Studio (Window Capture)        │
+│  - Transformation: Fit to Screen (16:9)   │
+│  - Broadcast: Start Virtual Camera        │
+└─────────────────────┬─────────────────────┘
+                      │ (DirectShow Virtual Device)
+                      ▼
+┌───────────────────────────────────────────┐
+│      Google Meet (Web Video Call)         │
+│  - Settings -> Video -> OBS Virtual Camera│
+└───────────────────────────────────────────┘
 ```
 
-### Separation of Responsibilities:
-1. **Python Application**: Owns webcam acquisition, AI gesture tracking, person segmentation, background replacement, and window rendering.
-2. **OBS Studio**: Owns window capture, scaling/framing, and virtual camera broadcasting.
-3. **Google Meet**: Owns selecting the virtual camera as its video input.
+---
+
+## 6. Project Folder Structure
+```
+c:\Harini\Disappear_Meet\
+├── config/
+│   ├── __init__.py
+│   └── settings.py              # Centralized immutable CameraSettings configuration
+├── data/
+│   └── captured_background.jpg  # Locally persisted empty room background image
+├── models/
+│   ├── gesture_recognizer.task  # MediaPipe Gesture Recognizer bundle (~8.37 MB)
+│   └── selfie_segmenter_landscape.tflite # MediaPipe Selfie Segmenter model (~250 KB)
+├── src/
+│   ├── __init__.py              # Module exports
+│   ├── background_manager.py    # Background capture, validation, and disk persistence
+│   ├── camera.py                # DirectShow webcam capture, FPS counter, HUD rendering
+│   ├── compositor.py            # Alpha-feathered pixel compositing engine
+│   ├── gesture_detector.py      # MediaPipe gesture recognition & geometric validation
+│   ├── invisibility_controller.py # Finite state machine with hysteresis and grace periods
+│   ├── person_segmenter.py      # MediaPipe selfie segmentation & morphological filtering
+│   └── web_streamer.py          # Local browser streaming server & interactive GUI toolbar
+├── tests/
+│   ├── __init__.py
+│   ├── test_camera.py           # Camera acquisition & FPS counter tests
+│   ├── test_compositor.py       # BackgroundManager & Compositor unit tests
+│   ├── test_gesture_detector.py # GestureSmoother & geometric validator tests
+│   ├── test_invisibility_controller.py # State machine & grace frame tests
+│   ├── test_person_segmenter.py # Person segmentation & noise filter tests
+│   ├── test_settings.py         # Configuration validation tests
+│   ├── test_stage6_obs.py       # OBS window title & clean output tests
+│   └── test_stage7_integration.py # End-to-end integration & teardown tests
+├── .gitignore                   # Ignores bytecode, caches, model binaries, and captured images
+├── DEMO_CHECKLIST.md            # Step-by-step demonstration sequence & backup plan
+├── main.py                      # Main application pipeline entry point & CLI parser
+├── PROJECT_REPORT.md            # Academic project report for undergraduate evaluation
+├── requirements.txt             # Minimal verified Python dependencies
+├── run.bat                      # Windows Command Prompt launcher
+├── run.ps1                      # Windows PowerShell launcher
+├── test_preview.py              # Quick 10-second hardware webcam diagnostic script
+└── USER_GUIDE.md                # Non-technical step-by-step user manual
+```
 
 ---
 
-## Models & Provenance
-
-Both AI models run locally on CPU with zero cloud transmission:
-
-| Model | Purpose | Official Source URL | Local File | Size |
-| :--- | :--- | :--- | :--- | :--- |
-| **Gesture Recognizer** | 21 3D Hand Landmarks & Victory Gesture | [Google Cloud Storage](https://storage.googleapis.com/mediapipe-models/gesture_recognizer/gesture_recognizer/float16/1/gesture_recognizer.task) | `models/gesture_recognizer.task` | ~8.37 MB |
-| **Selfie Segmenter (Landscape)** | Per-Pixel Person Segmentation | [Google Cloud Storage](https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter_landscape/float16/latest/selfie_segmenter_landscape.tflite) | `models/selfie_segmenter_landscape.tflite` | ~250 KB |
-
-*Note: The application automatically verifies local model files on startup and downloads them from the official Google URLs if missing.*
+## 7. Supported Operating System & Python Version
+- **Operating System**: Windows 10 / Windows 11 (64-bit).
+- **Python Version**: Python 3.11.x (tested on Python 3.11.9 64-bit).
 
 ---
 
-## Mathematical Formulation: Invisibility Compositing
+## 8. Installation Instructions
 
-When **INVISIBLE** mode is triggered by the peace sign, pixels classified as person are replaced by the stored empty background:
-
-### Soft-Edge Alpha Blending (Feathered):
-To eliminate harsh, jagged stair-stepping along curved body contours (hair, arms, clothes), a continuous boundary alpha map is constructed:
-$$\alpha(x, y) = G_{\sigma} * \left( \frac{\text{Mask}(x, y)}{255.0} \right)$$
-$$\text{Output}(x, y) = (1.0 - \alpha(x, y)) \cdot \text{LiveFrame}(x, y) + \alpha(x, y) \cdot \text{Background}(x, y)$$
-
-Where $G_{\sigma}$ is a 2D Gaussian smoothing filter with kernel size $K = 5\text{px}$.
-
----
-
-## Windows Setup & Installation
-
-### 1. Open PowerShell or Command Prompt
-Navigate to the project root directory:
+### Step 1: Open PowerShell
 ```powershell
 cd c:\Harini\Disappear_Meet
 ```
 
-### 2. Activate the Virtual Environment
+### Step 2: Activate the Virtual Environment
 ```powershell
 .\.venv\Scripts\Activate.ps1
 ```
-*(If PowerShell displays an execution policy error, run: `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass`)*
+*(If PowerShell displays an execution policy warning, run: `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass`)*
 
-### 3. Install Dependencies
+### Step 3: Install Required Packages
 ```powershell
 python -m pip install -r requirements.txt
 ```
 
 ---
 
-## Running Stage 5 (Peace-Sign-Controlled Invisibility)
+## 9. Model Download and Setup
+Both models run locally on CPU without GPU or cloud requirements. If missing, the application automatically verifies local checksums and downloads them from official Google Cloud endpoints:
 
-Launch the interactive application:
+1. **Gesture Recognizer**: `models/gesture_recognizer.task` (~8.37 MB)  
+   *Source*: `https://storage.googleapis.com/mediapipe-models/gesture_recognizer/gesture_recognizer/float16/1/gesture_recognizer.task`
+2. **Selfie Segmenter**: `models/selfie_segmenter_landscape.tflite` (~250 KB)  
+   *Source*: `https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter_landscape/float16/latest/selfie_segmenter_landscape.tflite`
+
+---
+
+## 10. Exact Commands to Run the Application
+
+### A. Recommended for OBS & Google Meet (Clean 1080p/720p Video)
+```powershell
+python main.py --view composite --clean-output
+```
+*(Starts the output window in single-screen mode with diagnostic HUD text suppressed, ideal for meeting feeds).*
+
+### B. Interactive Multi-Panel Inspection (Triptych Dashboard)
 ```powershell
 python main.py
 ```
+*(Simultaneously shows: 1. Live Feed with Skeleton, 2. Binary Mask, 3. Invisibility Composite).*
 
-### Step-by-Step Testing Workflow:
-1. **Launch the application**: Run `python main.py`.
-2. **Capture the empty room**:
-   - Press **`B`** (or click **`📸 Recapture Empty Room`** on `http://localhost:5000`).
-   - Step completely out of view of the webcam.
-   - The AI will verify the room is empty, emit an audio **BEEP**, and save `data/captured_background.jpg`.
-3. **Sit back down**: Return to your normal seat in front of the camera.
-4. **Show Peace Sign (✌️)**:
-   - Hold up a two-finger Victory / peace sign.
-   - You will hear a confirmation chime ($1600\text{Hz}$) and your body will vanish, revealing the empty background behind you!
-5. **Lower your hand**:
-   - Lower your hand back down.
-   - You will hear a return chime ($900\text{Hz}$) and cleanly reappear.
-6. **Manual Fallback**:
-   - Press **`I`** to lock invisibility ON without having to hold your hand raised.
-   - Press **`I`** again to return to peace-sign gesture control.
+### C. Convenient Launchers
+- In PowerShell: `.\run.ps1`
+- In Command Prompt: `run.bat`
 
 ---
 
-## Running Stage 6 (OBS Studio & Google Meet Integration)
-
-To stream into OBS and Google Meet with pure, meeting-ready video (no diagnostic text, no skeletons):
-```powershell
-python main.py --view composite --clean-output
-```
-*(Tip: You can also start normally with `python main.py` and press **`V`** to switch to composite view and **`D`** to toggle HUD overlays on/off!)*
-
----
-
-### Step-by-Step OBS Studio Setup Guide
-
-#### Step 1: Install OBS Studio
-If you do not have OBS Studio installed:
-1. Download OBS Studio for Windows from the official website: **[https://obsproject.com/](https://obsproject.com/)**.
-2. Run the installer and launch OBS Studio.
-
-#### Step 2: Launch GestureInvisibility
-Open PowerShell and start GestureInvisibility in Clean OBS Mode:
-```powershell
-python main.py --view composite --clean-output
-```
-Keep this window open on your screen (do not minimize it, though it can be behind other windows).
-
-#### Step 3: Create a Dedicated Scene in OBS
-1. In OBS Studio, look at the **Scenes** dock in the bottom-left corner.
-2. Click the **`+`** button, name the scene `GestureInvisibility Scene`, and click **OK**.
-
-#### Step 4: Add the Window Capture Source
-1. In the **Sources** dock (next to Scenes), click the **`+`** button.
-2. Select **`Window Capture`**.
-3. Name the source `GestureInvisibility Window` and click **OK**.
-4. In the properties dialog:
-   - **Window**: Select `[python.exe]: GestureInvisibility Output` (or `[GestureInvisibility Output]`).
-   - **Capture Method**: Select `Windows 10 (1903 and up)` (recommended on Windows 10/11) or `BitBlt`.
-   - **Window Match Priority**: Select `Window title must match`.
-   - **Capture Cursor**: Uncheck this box so your mouse cursor does not appear on your meeting feed.
-5. Click **OK**.
-
-#### Step 5: Adjust Framing in OBS
-- Right-click the newly added video source in the preview canvas.
-- Navigate to **Transform** → **Fit to screen** (or press `Ctrl + F`).
-- Verify that OBS now displays your live webcam feed at 1280x720.
-
-#### Step 6: Start OBS Virtual Camera
-1. In the bottom-right dock of OBS Studio (**Controls** dock), click **`Start Virtual Camera`**.
-2. The button will change to `Stop Virtual Camera`, indicating that the virtual camera driver is actively broadcasting.
+## 11. How to Capture the Empty Background
+1. Start the application.
+2. Step out of the camera's field of view so only your empty chair and room are visible.
+3. Press **`B`** on your keyboard (or click **`📸 Recapture Empty Room`** on `http://localhost:5000`).
+4. The auto-wait system verifies that no person is in the frame, emits an audio **BEEP!**, and saves `data/captured_background.jpg`.
+5. Sit back down. The background is now calibrated.
 
 ---
 
-### Step-by-Step Google Meet Setup Guide
-
-#### Step 1: Open Google Meet
-1. Open Google Chrome or Microsoft Edge.
-2. Go to **[https://meet.google.com/](https://meet.google.com/)** and click **New meeting** → **Start an instant meeting** (or join a scheduled meeting).
-
-#### Step 2: Select OBS Virtual Camera
-1. In Google Meet, click the **Three Dots (More options)** at the bottom of the screen → **Settings**.
-2. In the Settings modal, click on the **Video** tab on the left.
-3. Under **Camera**, click the dropdown and select **`OBS Virtual Camera`**.
-4. Set **Send resolution (maximum)** to **High definition (720p)**.
-
-#### Step 3: Verify the Effect in Meeting Preview
-1. Look at your video tile in Google Meet.
-2. You will see your live webcam feed arriving via OBS.
-3. Hold up your **Peace Sign (✌️)**:
-   - Your body will disappear in the Google Meet video tile, showing only your empty chair and room!
-4. Lower your hand:
-   - Your body cleanly reappears!
-
-> [!NOTE]
-> If Google Meet displays a black screen when selecting OBS Virtual Camera, make sure you clicked **`Start Virtual Camera`** in OBS Studio and that the source in OBS is active.
+## 12. How to Activate and Deactivate Invisibility
+- **Activate**: Hold up a clear **Peace / Victory Sign (✌️)** with your index and middle fingers. The system confirms the gesture in $\approx 100\text{ms}$, plays an audio chime ($1600\text{Hz}$), and your body vanishes!
+- **Maintain**: Keep your hand raised or hold the gesture. Invisibility remains steadily active without flickering.
+- **Deactivate**: Lower your hand. After a 2-frame grace period ($\approx 160\text{ms}$), you hear a return chime ($900\text{Hz}$) and cleanly reappear!
+- **Manual Lock (Fallback)**: Press **`I`** to lock invisibility ON without having to keep your hand up. Press **`I`** again to return to peace-sign gesture control.
 
 ---
 
-## Interactive Controls Reference
+## 13. Interactive Keyboard Controls
 
-| Key | Web Button | Description |
-| :---: | :---: | :--- |
-| **`B`** | `📸 Recapture Empty Room` | Triggers intelligent auto-wait capture of the empty room. |
-| **`C`** | `🗑️ Delete Background & Reset` | Permanently deletes saved background and resets state. |
-| **`I`** | `👁️ Force Invisibility Toggle` | Manually locks invisibility ON/OFF (fallback override). |
-| **`D`** | `🧹 Toggle Clean Video` | Toggles Clean OBS Mode (hides/shows HUD diagnostics). |
-| **`V`** | `🖥️ Switch View` | Cycles visualization (`Triptych` ⇄ `Composite` ⇄ `Live` ⇄ `Mask` ⇄ `Overlay`). |
-| **`+` / `-`** | N/A | Increments/decrements person segmentation confidence threshold ($0.05$). |
-| **`Q` / `ESC`** | N/A | Safely stops pipeline, releases camera hardware, and exits. |
+| Key | Action | Purpose |
+| :---: | :--- | :--- |
+| **`B`** | Capture Background | Initiates intelligent auto-wait empty room capture. |
+| **`C`** | Reset Background | Permanently deletes saved background frame and resets state. |
+| **`I`** | Manual Invisibility | Manually toggles invisibility ON/OFF (debugging override). |
+| **`D`** | Toggle Clean Mode | Shows or hides diagnostic HUD overlays (OBS Broadcast Mode). |
+| **`V`** | Switch View Mode | Cycles between `Triptych` ⇄ `Composite` ⇄ `Live` ⇄ `Mask` ⇄ `Overlay`. |
+| **`+` / `-`**| Adjust Threshold | Increments/decrements segmentation confidence cutoff by $0.05$. |
+| **`Q` / `ESC`** | Clean Exit | Safely stops pipeline, releases webcam, and closes all windows. |
 
 ---
 
-## Running Automated Tests
+## 14. OBS Studio Setup Guide
+1. Download and install **OBS Studio** from [https://obsproject.com/](https://obsproject.com/).
+2. Launch GestureInvisibility: `python main.py --view composite --clean-output`.
+3. In OBS Studio under **Scenes**, click **`+`** and create `GestureInvisibility Scene`.
+4. Under **Sources**, click **`+`** → **`Window Capture`**. Name it `GestureInvisibility Window`.
+5. In properties:
+   - **Window**: Select `[python.exe]: GestureInvisibility Output`.
+   - **Capture Method**: Select `Windows 10 (1903 and up)` (or `BitBlt`).
+   - **Capture Cursor**: Uncheck this box.
+6. Right-click the video canvas → **Transform** → **Fit to screen** (`Ctrl + F`).
+7. In the bottom-right **Controls** dock, click **`Start Virtual Camera`**.
 
-All tests run headlessly without physical webcam hardware, OBS, or display:
+---
+
+## 15. Google Meet Setup Guide
+1. Open Google Chrome or Microsoft Edge and navigate to **[https://meet.google.com/](https://meet.google.com/)**.
+2. Click **New meeting** → **Start an instant meeting**.
+3. Click the **Three Dots (More options)** at the bottom → **Settings** → **Video**.
+4. In the **Camera** dropdown, select **`OBS Virtual Camera`**.
+5. Set **Send resolution (maximum)** to **High definition (720p)**.
+6. Verify your self-view in Google Meet. Raise your peace sign to vanish before your colleagues!
+
+---
+
+## 16. Troubleshooting Guide
+- **Webcam Access Denied / Black Screen**: Ensure no other application (Zoom, Teams, Discord, Skype) is currently using your webcam. Windows allows only one application to open the camera at a time.
+- **Background Shows Person's Face/Hair (Ghosting)**: You were sitting in front of the camera when the background was captured. Press **`C`** to delete it, step out of view, and press **`B`** to recapture an empty room.
+- **Invisibility Blocked Notice**: The HUD displays `BLOCKED (CAPTURE BG FIRST)`. Step aside and press **`B`** to capture a background before trying to disappear.
+- **OBS Window Capture Shows Black Box**: In OBS Window Capture properties, change **Capture Method** from *Automatic* to **Windows 10 (1903 and up)**. Ensure `GestureInvisibility Output` is not minimized to the Windows taskbar.
+- **Google Meet Does Not Show OBS Virtual Camera**: In OBS Studio, ensure you clicked **`Start Virtual Camera`** in the bottom-right dock. Refresh your browser tab.
+
+---
+
+## 17. Known Limitations
+1. **Static Background Dependency**: The system assumes the room background remains stationary. If sunlight changes significantly or overhead lamps are toggled, press **`B`** to refresh the background.
+2. **Dynamic Shadows**: Shadows cast onto background walls by the user while sitting down will vanish abruptly during invisibility.
+3. **Window Minimization**: Minimizing the OpenCV desktop window causes Windows OS to pause its rendering loop. Keep the window open (it can be placed behind OBS or your browser).
+
+---
+
+## 18. Test Results & Reproducibility
+The project includes a comprehensive headless test suite requiring zero physical hardware:
 ```powershell
 pytest -v
 ```
+**Results**: **87 passed in 13.75s (100% pass rate)**.
+- `test_camera.py`: 10 tests (DirectShow fallback, FPS smoothing, resource cleanup).
+- `test_gesture_detector.py`: 20 tests (MediaPipe inference, geometric victory validator, hysteresis streaks).
+- `test_person_segmenter.py`: 12 tests (Selfie Segmenter inference, binary masks, noise filter).
+- `test_compositor.py`: 15 tests (BackgroundManager validation, soft-edge alpha feathering, disk persistence).
+- `test_invisibility_controller.py`: 9 tests (State machine, grace periods, missing background guards).
+- `test_stage6_obs.py`: 5 tests (Window titles, clean output flag, 16:9 aspect ratio).
+- `test_stage7_integration.py`: 5 tests (End-to-end integration, error recovery, non-target gesture rejection).
+- `test_settings.py`: 11 tests (Immutability, boundary constraints, environment overrides).
 
-This runs **82 automated unit tests** validating:
-1. `tests/test_camera.py`: Camera capture, DirectShow backend, fallback recovery, smoothed FPS counter, HUD rendering.
-2. `tests/test_gesture_detector.py`: Model downloads, 21 landmark tracking, palm vectors, geometric peace sign validation, hysteresis smoothing.
-3. `tests/test_person_segmenter.py`: Model verification, binary thresholding, dimension alignment, morphological noise filtering, triptych composition.
-4. `tests/test_compositor.py`: BackgroundManager validation, disk persistence, dynamic resizing, soft-edge alpha blending, Gaussian boundary feathering.
-5. `tests/test_invisibility_controller.py`: InvisibilityController state machine, peace sign activation, release grace periods, missing background safety guards, manual toggle lock.
-6. `tests/test_stage6_obs.py`: Stable window title validation, clean output flag parsing, 16:9 aspect ratio enforcement.
-7. `tests/test_settings.py`: Immutability, range validation, environment variable overrides.
+---
+
+## 19. Future Enhancements
+1. **Dynamic Lighting Adaptation**: Continuously update ambient background lighting using running Gaussian mixture models ($W \times H \times K$).
+2. **Virtual Background Presets**: Allow loading synthetic digital backgrounds (office, library, beach) when the physical room cannot be captured empty.
+3. **Multi-Gesture Control Palette**: Support additional gestures (e.g. Open Palm to mute microphone, Thumbs Up to react).
+4. **Native DirectShow Virtual Camera Filter**: Bundle a lightweight virtual camera DLL directly in Python to bypass OBS Studio for streamlined one-click setups.

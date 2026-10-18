@@ -138,14 +138,10 @@ class InvisibilityCompositor:
             # 1. Soft-Edge Blending with Gaussian Boundary Feathering
             ksize = self.feather_radius if self.feather_radius % 2 == 1 else self.feather_radius + 1
 
-            if confidence_mask is not None and confidence_mask.shape[:2] == (h, w):
-                # Use raw probability map smoothed by Gaussian filter
-                alpha = cv2.GaussianBlur(confidence_mask, (ksize, ksize), 0)
-            else:
-                # Feather the binary mask
-                blurred = cv2.GaussianBlur(binary_mask.astype(np.float32) / 255.0, (ksize, ksize), 0)
-                alpha = blurred
-
+            # Feather the binary mask with a calibrated Gaussian filter to eliminate jagged pixel aliasing
+            # along body boundaries while guaranteeing 100% opacity (no ghosting) inside the person's silhouette.
+            norm_mask = (binary_mask > 0).astype(np.float32)
+            alpha = cv2.GaussianBlur(norm_mask, (ksize, ksize), 0)
             alpha = np.clip(alpha, 0.0, 1.0)
             # Expand to 3 channels: [H, W, 1]
             alpha_3d = alpha[:, :, np.newaxis]

@@ -133,8 +133,8 @@ class PersonSegmenter:
     @staticmethod
     def clean_segmentation_mask(
         binary_mask: np.ndarray,
-        min_component_ratio: float = 0.03,
-        min_absolute_area: int = 300,
+        min_component_ratio: float = 0.01,
+        min_absolute_area: int = 200,
     ) -> np.ndarray:
         """Filter out background false-positive speckles and disconnected artifacts.
 
