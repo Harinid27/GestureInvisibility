@@ -401,6 +401,9 @@ def run_pipeline(
                 view_mode=current_view_mode,
             )
 
+            # Check if active notification banner has expired
+            active_notice = notification_msg if time.time() < notification_expiry else ""
+
             # 4. Prepare View 1: Live Feed with Hand Skeleton & HUD
             live_feed = (
                 gesture_detector.draw_landmarks(frame, gesture_res)
