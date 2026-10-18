@@ -284,6 +284,15 @@ def run_pipeline(
                         except Exception:
                             pass
                         set_notification("✅ Background captured! Show PEACE SIGN to disappear!", 5.0)
+                elif wcmd in ("clear", "delete_bg", "reset"):
+                    background_manager.clear(delete_file=True)
+                    compositor.set_invisible(False)
+                    try:
+                        import winsound
+                        winsound.Beep(600, 150)
+                    except Exception:
+                        pass
+                    set_notification("🗑️ Background deleted! Ready to capture a new one with [B].", 4.0)
                 elif wcmd == "invisibility":
                     if not background_manager.has_background:
                         set_notification("CANNOT DISAPPEAR: Capture background first with [B]!", 4.0)
@@ -499,6 +508,17 @@ def run_pipeline(
                 autowait_capture_active = True
                 empty_room_streak = 0
                 set_notification("🚶 STEP COMPLETELY OUT OF VIEW... Waiting for empty room!", 3.0)
+
+            # Clear / Reset Background on 'C' or 'c'
+            if key in (ord("c"), ord("C")):
+                background_manager.clear(delete_file=True)
+                compositor.set_invisible(False)
+                try:
+                    import winsound
+                    winsound.Beep(600, 150)
+                except Exception:
+                    pass
+                set_notification("🗑️ Background deleted! Ready to capture a new one with [B].", 4.0)
 
             # Toggle Invisibility Mode on 'I' or 'i'
             if key in (ord("i"), ord("I")):

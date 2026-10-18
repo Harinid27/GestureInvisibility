@@ -3,13 +3,8 @@ GestureInvisibility - Local Web Browser Streaming & Interactive Control Module
 ==============================================================================
 Provides a lightweight, zero-dependency HTTP server that streams the live OpenCV
 dashboard directly to your web browser (Chrome, Edge, Firefox) AND provides
-interactive controls (Capture Background, Toggle Invisibility, Switch Views)
-directly from the browser page.
-
-Why this is essential:
-- Eliminates the need to find and focus the native desktop OpenCV window to press keys.
-- Allows one-click background capture with an automatic 3-second countdown.
-- Real-time visual badge showing whether the background has been captured or is missing.
+interactive controls (Capture Background, Toggle Invisibility, Switch Views,
+Thumbnail Preview) directly from the browser page.
 """
 
 import http.server
@@ -19,7 +14,7 @@ import queue
 import socketserver
 import threading
 import time
-from typing import List, Optional
+from typing import Any, List, Optional
 import urllib.parse
 
 import cv2
@@ -85,7 +80,7 @@ class StreamingHandler(http.server.BaseHTTPRequestHandler):
         img.video-feed {
             width: 100%;
             max-width: 1280px;
-            max-height: 68vh;
+            max-height: 65vh;
             border-radius: 8px;
             display: block;
             margin: 0 auto;
@@ -134,6 +129,15 @@ class StreamingHandler(http.server.BaseHTTPRequestHandler):
             border-color: #a371f7;
         }
         .btn-invis:hover { background: #a371f7; }
+        .btn-delete {
+            background: rgba(248, 81, 73, 0.15);
+            color: #f85149;
+            border-color: #f85149;
+        }
+        .btn-delete:hover {
+            background: #b62324;
+            color: #ffffff;
+        }
         
         .status-bar {
             margin-top: 14px;
@@ -176,6 +180,14 @@ class StreamingHandler(http.server.BaseHTTPRequestHandler):
             color: #58a6ff;
             border: 1px solid #388bfd;
         }
+        .bg-preview-card {
+            margin-top: 14px;
+            padding: 10px;
+            background: #0d1117;
+            border-radius: 8px;
+            border: 1px solid #21262d;
+            display: inline-block;
+        }
         .shortcuts-hint {
             margin-top: 12px;
             font-size: 0.82rem;
@@ -204,11 +216,11 @@ class StreamingHandler(http.server.BaseHTTPRequestHandler):
         <img class="video-feed" src="/stream.mjpg" alt="Live Stream" />
         
         <div class="controls-toolbar">
-            <button class="btn btn-capture" onclick="sendAction('countdown')">
-                📸 Capture Background (3s Countdown)
+            <button class="btn btn-capture" onclick="sendAction('autowait_capture')">
+                📸 Recapture Empty Room (Auto-Wait)
             </button>
-            <button class="btn" onclick="sendAction('capture')">
-                ⚡ Instant Capture
+            <button class="btn btn-delete" onclick="sendAction('clear')">
+                🗑️ Delete Background & Reset
             </button>
             <button class="btn btn-view" onclick="sendAction('view')">
                 🖥️ Switch View (Single / 3-Screen)
@@ -224,8 +236,13 @@ class StreamingHandler(http.server.BaseHTTPRequestHandler):
             <span id="badge-gesture" class="status-pill pill-gesture">Gesture: NO GESTURE</span>
         </div>
 
+        <div class="bg-preview-card" id="bg-preview-box" style="display: none;">
+            <div style="font-size: 0.82rem; color: #8892b0; margin-bottom: 6px;">Saved Empty Room Snapshot (What is revealed during invisibility):</div>
+            <img id="bg-preview-img" src="/background.jpg" style="max-width: 240px; max-height: 135px; border-radius: 6px; border: 1px solid #30363d;" />
+        </div>
+
         <div class="shortcuts-hint">
-            Keyboard Shortcuts: <kbd>B</kbd> Capture Background | <kbd>V</kbd> Switch View | <kbd>I</kbd> Toggle Invisibility | <kbd>+</kbd>/<kbd>-</kbd> Threshold
+            Keyboard Shortcuts: <kbd>B</kbd> Recapture Background | <kbd>C</kbd> Delete/Reset BG | <kbd>V</kbd> Switch View | <kbd>I</kbd> Toggle Invisibility
         </div>
     </div>
 
@@ -237,11 +254,12 @@ class StreamingHandler(http.server.BaseHTTPRequestHandler):
                 .catch(err => console.error('Failed to dispatch action:', err));
         }
 
-        // Allow keyboard shortcuts directly inside the browser window
         window.addEventListener('keydown', function(e) {
             const key = e.key.toLowerCase();
             if (key === 'b') {
-                sendAction('countdown');
+                sendAction('autowait_capture');
+            } else if (key === 'c' || key === 'delete') {
+                sendAction('clear');
             } else if (key === 'v') {
                 sendAction('view');
             } else if (key === 'i') {
@@ -253,7 +271,8 @@ class StreamingHandler(http.server.BaseHTTPRequestHandler):
             }
         });
 
-        // Poll status every 800ms to keep badges updated
+        let prevBgState = false;
+
         setInterval(function() {
             fetch('/api/status')
                 .then(r => r.json())
@@ -261,14 +280,22 @@ class StreamingHandler(http.server.BaseHTTPRequestHandler):
                     const badgeBg = document.getElementById('badge-bg');
                     const badgeInvis = document.getElementById('badge-invis');
                     const badgeGesture = document.getElementById('badge-gesture');
+                    const bgBox = document.getElementById('bg-preview-box');
+                    const bgImg = document.getElementById('bg-preview-img');
 
                     if (status.has_background) {
                         badgeBg.className = 'status-pill pill-captured';
                         badgeBg.textContent = '🟢 Background: CAPTURED (Ready!)';
+                        bgBox.style.display = 'inline-block';
+                        if (!prevBgState) {
+                            bgImg.src = '/background.jpg?t=' + Date.now();
+                        }
                     } else {
                         badgeBg.className = 'status-pill pill-missing';
-                        badgeBg.textContent = '🔴 Background: NOT CAPTURED (Click "Capture Background")';
+                        badgeBg.textContent = '🔴 Background: NOT CAPTURED (Click "Capture Empty Room")';
+                        bgBox.style.display = 'none';
                     }
+                    prevBgState = status.has_background;
 
                     if (status.invis_status.includes('INVISIBLE')) {
                         badgeInvis.className = 'status-pill pill-invis-on';
@@ -313,6 +340,23 @@ class StreamingHandler(http.server.BaseHTTPRequestHandler):
                 pass
             except Exception as e:
                 logger.debug("Streaming client disconnected: %s", e)
+
+        elif path == "/background.jpg":
+            if (
+                self.server_ref
+                and self.server_ref.background_manager
+                and self.server_ref.background_manager.has_background
+            ):
+                bg = self.server_ref.background_manager.get_background()
+                if bg is not None:
+                    self.send_response(200)
+                    self.send_header("Content-Type", "image/jpeg")
+                    self.send_header("Cache-Control", "no-cache")
+                    self.end_headers()
+                    _, jpeg = cv2.imencode(".jpg", bg, [cv2.IMWRITE_JPEG_QUALITY, 85])
+                    self.wfile.write(jpeg.tobytes())
+                    return
+            self.send_error(404)
 
         elif path == "/api/action":
             query_params = urllib.parse.parse_qs(parsed_url.query)
@@ -359,6 +403,7 @@ class WebStreamer:
         self.port = port
         self.current_frame: Optional[np.ndarray] = None
         self.command_queue: queue.Queue = queue.Queue()
+        self.background_manager: Any = None
         self.status_data = {
             "has_background": False,
             "invis_status": "VISIBLE",

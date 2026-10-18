@@ -275,7 +275,7 @@ class CameraManager:
             f"Seg Latency: {seg_latency_ms:4.1f} ms",
             f"FPS: {fps:5.1f} | Res: {w}x{h}",
             f"View: {view_mode.upper()} [Press 'V' to cycle]",
-            "Controls: [I] Invis | [B] Capture BG | [Q] Exit",
+            "Controls: [B] Recapture | [C] Reset | [V] View | [Q] Exit",
         ]
 
         box_width = 410
