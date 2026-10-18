@@ -218,6 +218,7 @@ def run_pipeline(
             return 1
 
         # 4. Start local web browser streaming server
+        web_streamer.background_manager = background_manager
         web_streamer.start()
 
         if background_manager.has_background:
@@ -239,8 +240,10 @@ def run_pipeline(
         logger.info("  B) Web Browser:    http://localhost:%d", web_port)
         logger.info("=" * 65)
 
-        # Active countdown timer for background capture
+        # Active countdown and auto-wait capture state
         countdown_target_time: Optional[float] = None
+        autowait_capture_active: bool = False
+        empty_room_streak: int = 0
 
         if not background_manager.has_background:
             notification_msg = "👉 STEP 1: Step aside and press [B] (or click Capture) to save empty room!"
@@ -265,7 +268,11 @@ def run_pipeline(
             # --- PROCESS PENDING WEB COMMANDS (from http://localhost:5000) ---
             web_cmds = web_streamer.get_pending_commands()
             for wcmd in web_cmds:
-                if wcmd == "countdown":
+                if wcmd in ("autowait_capture", "b"):
+                    autowait_capture_active = True
+                    empty_room_streak = 0
+                    set_notification("🚶 STEP COMPLETELY OUT OF VIEW... Waiting for empty room!", 3.0)
+                elif wcmd == "countdown":
                     countdown_target_time = time.time() + 3.0
                     set_notification("⏳ Step aside! Capturing background in 3 seconds...", 3.0)
                 elif wcmd == "capture":
@@ -294,27 +301,6 @@ def run_pipeline(
                     current_threshold = max(0.05, current_threshold - 0.05)
                     set_notification(f"Threshold: {current_threshold:.2f}", 2.0)
 
-            # --- HANDLE COUNTDOWN TIMER EXECUTION ---
-            if countdown_target_time is not None:
-                remaining_sec = countdown_target_time - time.time()
-                if remaining_sec > 0:
-                    set_notification(f"⏳ STEP ASIDE! CAPTURING BACKGROUND IN {int(remaining_sec) + 1}...", 1.0)
-                else:
-                    countdown_target_time = None
-                    success_cap = background_manager.capture(frame)
-                    if success_cap:
-                        try:
-                            import winsound
-                            winsound.Beep(1200, 250)
-                        except Exception:
-                            pass
-                        set_notification("✅ SUCCESS! Background captured! Sit down & show PEACE SIGN!", 6.0)
-                    else:
-                        set_notification("Failed to capture background frame.", 3.0)
-
-            # Check if active notification banner has expired
-            active_notice = notification_msg if time.time() < notification_expiry else ""
-
             # 1. Gesture Recognition (Stage 2)
             gesture_res = gesture_detector.process_frame(frame)
 
@@ -322,6 +308,52 @@ def run_pipeline(
             seg_res = person_segmenter.segment_frame(
                 frame, custom_threshold=current_threshold
             )
+
+            # Determine whether the camera view is currently empty (no person)
+            person_pixels = np.count_nonzero(seg_res.binary_mask)
+            is_room_empty = (person_pixels < 0.02 * seg_res.binary_mask.size)
+
+            # --- HANDLE AUTOWAIT & COUNTDOWN CAPTURE EXECUTION ---
+            if autowait_capture_active:
+                if not is_room_empty:
+                    empty_room_streak = 0
+                    set_notification("🚶 STEP COMPLETELY OUT OF VIEW... Waiting for empty room!", 1.0)
+                else:
+                    empty_room_streak += 1
+                    frames_left = max(0, 12 - empty_room_streak)
+                    set_notification(f"📸 Room is empty! Snapping background in {frames_left} frames...", 1.0)
+                    if empty_room_streak >= 12:
+                        autowait_capture_active = False
+                        empty_room_streak = 0
+                        success_cap = background_manager.capture(frame)
+                        if success_cap:
+                            try:
+                                import winsound
+                                winsound.Beep(1200, 250)
+                            except Exception:
+                                pass
+                            set_notification("✅ CLEAN EMPTY ROOM CAPTURED! Sit back down & show PEACE SIGN!", 6.0)
+
+            elif countdown_target_time is not None:
+                remaining_sec = countdown_target_time - time.time()
+                if remaining_sec > 0:
+                    set_notification(f"⏳ STEP ASIDE! CAPTURING BACKGROUND IN {int(remaining_sec) + 1}...", 1.0)
+                else:
+                    countdown_target_time = None
+                    if not is_room_empty:
+                        # User hasn't stepped aside in time; switch to auto-wait instead of capturing their face!
+                        autowait_capture_active = True
+                        empty_room_streak = 0
+                        set_notification("⚠️ You are still in view! Step aside so only the empty room is visible!", 3.0)
+                    else:
+                        success_cap = background_manager.capture(frame)
+                        if success_cap:
+                            try:
+                                import winsound
+                                winsound.Beep(1200, 250)
+                            except Exception:
+                                pass
+                            set_notification("✅ SUCCESS! Background captured! Sit down & show PEACE SIGN!", 6.0)
 
             # 3. Person / Background Compositing (Gesture-Activated & Manual Toggle)
             gesture_active = gesture_res.is_confirmed
@@ -462,10 +494,11 @@ def run_pipeline(
                 logger.info("Exit key pressed (%s). Stopping pipeline...", chr(key) if key < 128 else "ESC")
                 break
 
-            # Capture Empty Background on 'B' or 'b' (with 3-second countdown)
+            # Capture Empty Background on 'B' or 'b' (with auto-wait verification)
             if key in (ord("b"), ord("B")):
-                countdown_target_time = time.time() + 3.0
-                set_notification("⏳ Step aside! Capturing background in 3 seconds...", 3.0)
+                autowait_capture_active = True
+                empty_room_streak = 0
+                set_notification("🚶 STEP COMPLETELY OUT OF VIEW... Waiting for empty room!", 3.0)
 
             # Toggle Invisibility Mode on 'I' or 'i'
             if key in (ord("i"), ord("I")):
