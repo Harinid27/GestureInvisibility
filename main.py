@@ -33,6 +33,7 @@ if _venv_python.exists():
             pass
 
 import cv2
+import numpy as np
 
 from config.settings import CameraSettings
 from src.background_manager import BackgroundManager
