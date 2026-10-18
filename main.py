@@ -239,6 +239,13 @@ def run_pipeline(
         logger.info("  B) Web Browser:    http://localhost:%d", web_port)
         logger.info("=" * 65)
 
+        # Active countdown timer for background capture
+        countdown_target_time: Optional[float] = None
+
+        if not background_manager.has_background:
+            notification_msg = "👉 STEP 1: Step aside and press [B] (or click Capture) to save empty room!"
+            notification_expiry = time.time() + 10.0
+
         if not headless:
             cv2.namedWindow(settings.window_title, cv2.WINDOW_AUTOSIZE)
             cv2.moveWindow(settings.window_title, 40, 40)
@@ -254,6 +261,56 @@ def run_pipeline(
                 continue
 
             frame_count += 1
+
+            # --- PROCESS PENDING WEB COMMANDS (from http://localhost:5000) ---
+            web_cmds = web_streamer.get_pending_commands()
+            for wcmd in web_cmds:
+                if wcmd == "countdown":
+                    countdown_target_time = time.time() + 3.0
+                    set_notification("⏳ Step aside! Capturing background in 3 seconds...", 3.0)
+                elif wcmd == "capture":
+                    success_cap = background_manager.capture(frame)
+                    if success_cap:
+                        try:
+                            import winsound
+                            winsound.Beep(1200, 200)
+                        except Exception:
+                            pass
+                        set_notification("✅ Background captured! Show PEACE SIGN to disappear!", 5.0)
+                elif wcmd == "invisibility":
+                    if not background_manager.has_background:
+                        set_notification("CANNOT DISAPPEAR: Capture background first with [B]!", 4.0)
+                    else:
+                        new_state = compositor.toggle()
+                        set_notification("INVISIBILITY: " + ("ON (INVISIBLE)" if new_state else "OFF (VISIBLE)"), 3.0)
+                elif wcmd == "view":
+                    current_idx = view_modes_cycle.index(current_view_mode)
+                    current_view_mode = view_modes_cycle[(current_idx + 1) % len(view_modes_cycle)]
+                    set_notification(f"View mode: {current_view_mode.upper()}", 2.0)
+                elif wcmd == "threshold_up":
+                    current_threshold = min(0.95, current_threshold + 0.05)
+                    set_notification(f"Threshold: {current_threshold:.2f}", 2.0)
+                elif wcmd == "threshold_down":
+                    current_threshold = max(0.05, current_threshold - 0.05)
+                    set_notification(f"Threshold: {current_threshold:.2f}", 2.0)
+
+            # --- HANDLE COUNTDOWN TIMER EXECUTION ---
+            if countdown_target_time is not None:
+                remaining_sec = countdown_target_time - time.time()
+                if remaining_sec > 0:
+                    set_notification(f"⏳ STEP ASIDE! CAPTURING BACKGROUND IN {int(remaining_sec) + 1}...", 1.0)
+                else:
+                    countdown_target_time = None
+                    success_cap = background_manager.capture(frame)
+                    if success_cap:
+                        try:
+                            import winsound
+                            winsound.Beep(1200, 250)
+                        except Exception:
+                            pass
+                        set_notification("✅ SUCCESS! Background captured! Sit down & show PEACE SIGN!", 6.0)
+                    else:
+                        set_notification("Failed to capture background frame.", 3.0)
 
             # Check if active notification banner has expired
             active_notice = notification_msg if time.time() < notification_expiry else ""
@@ -271,7 +328,7 @@ def run_pipeline(
             should_disappear = gesture_active or compositor.is_invisible
 
             # If user shows peace sign but has not captured background, provide guidance
-            if gesture_active and not background_manager.has_background:
+            if gesture_active and not background_manager.has_background and countdown_target_time is None:
                 if frame_count % 45 == 0:
                     set_notification("PEACE SIGN DETECTED! Step aside & press [B] to capture background first!", 2.5)
 
@@ -293,6 +350,14 @@ def run_pipeline(
                 invis_str = "VISIBLE"
 
             bg_str = "CAPTURED" if background_manager.has_background else "MISSING (Press 'B')"
+
+            # Update status data for web browser client
+            web_streamer.update_status(
+                has_background=background_manager.has_background,
+                invis_status=invis_str,
+                gesture_status=gesture_res.status_text,
+                view_mode=current_view_mode,
+            )
 
             # 4. Prepare View 1: Live Feed with Hand Skeleton & HUD
             live_feed = (
@@ -390,20 +455,17 @@ def run_pipeline(
                     web_port,
                 )
 
-            # --- KEYBOARD CONTROLS ---
+            # --- KEYBOARD CONTROLS (from native OpenCV window) ---
 
             # Exit on Q or ESC
             if key in settings.exit_keys:
                 logger.info("Exit key pressed (%s). Stopping pipeline...", chr(key) if key < 128 else "ESC")
                 break
 
-            # Capture Empty Background on 'B' or 'b'
+            # Capture Empty Background on 'B' or 'b' (with 3-second countdown)
             if key in (ord("b"), ord("B")):
-                success_cap = background_manager.capture(frame)
-                if success_cap:
-                    set_notification("Empty background captured! Show PEACE SIGN or press 'I' to disappear!", 4.0)
-                else:
-                    set_notification("Failed to capture background frame.")
+                countdown_target_time = time.time() + 3.0
+                set_notification("⏳ Step aside! Capturing background in 3 seconds...", 3.0)
 
             # Toggle Invisibility Mode on 'I' or 'i'
             if key in (ord("i"), ord("I")):

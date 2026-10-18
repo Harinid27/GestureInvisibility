@@ -1,21 +1,26 @@
 """
-GestureInvisibility - Local Web Browser Streaming Module
-========================================================
+GestureInvisibility - Local Web Browser Streaming & Interactive Control Module
+==============================================================================
 Provides a lightweight, zero-dependency HTTP server that streams the live OpenCV
-dashboard directly to your web browser (Chrome, Edge, Firefox).
+dashboard directly to your web browser (Chrome, Edge, Firefox) AND provides
+interactive controls (Capture Background, Toggle Invisibility, Switch Views)
+directly from the browser page.
 
-Why this is useful:
-- In environments where desktop windows are occluded, minimized, or running over
-  remote sessions, opening http://localhost:5000 in your browser guarantees
-  you can see the live video stream immediately.
+Why this is essential:
+- Eliminates the need to find and focus the native desktop OpenCV window to press keys.
+- Allows one-click background capture with an automatic 3-second countdown.
+- Real-time visual badge showing whether the background has been captured or is missing.
 """
 
 import http.server
+import json
 import logging
+import queue
 import socketserver
 import threading
 import time
-from typing import Optional
+from typing import List, Optional
+import urllib.parse
 
 import cv2
 import numpy as np
@@ -24,7 +29,7 @@ logger = logging.getLogger("WebStreamer")
 
 
 class StreamingHandler(http.server.BaseHTTPRequestHandler):
-    """HTTP request handler providing an HTML dashboard and an MJPEG video stream."""
+    """HTTP request handler providing an HTML interactive dashboard and an MJPEG video stream."""
 
     server_ref: Optional["WebStreamer"] = None
 
@@ -34,7 +39,10 @@ class StreamingHandler(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         """Handle HTTP GET requests."""
-        if self.path == "/" or self.path == "/index.html":
+        parsed_url = urllib.parse.urlparse(self.path)
+        path = parsed_url.path
+
+        if path in ("/", "/index.html"):
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.end_headers()
@@ -43,68 +51,244 @@ class StreamingHandler(http.server.BaseHTTPRequestHandler):
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>GestureInvisibility - Live Stream</title>
+    <title>GestureInvisibility — Live Video Dashboard</title>
     <style>
+        * { box-sizing: border-box; }
         body {
             margin: 0;
-            padding: 20px;
-            background-color: #121212;
+            padding: 16px;
+            background-color: #0f1117;
             color: #e0e0e0;
-            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
             text-align: center;
         }
         h1 {
             color: #00ff88;
-            margin-bottom: 5px;
-            font-size: 1.8rem;
+            margin: 0 0 6px 0;
+            font-size: 1.6rem;
+            letter-spacing: -0.5px;
         }
-        p {
-            color: #888;
-            margin-top: 0;
-            font-size: 0.95rem;
+        .subtitle {
+            color: #8892b0;
+            margin: 0 0 16px 0;
+            font-size: 0.9rem;
         }
-        .stream-container {
+        .stream-card {
             display: inline-block;
-            margin-top: 10px;
-            background: #1e1e1e;
-            padding: 10px;
+            background: #161b22;
+            padding: 12px;
             border-radius: 12px;
-            box-shadow: 0 8px 24px rgba(0,0,0,0.6);
-            border: 1px solid #333;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.7);
+            border: 1px solid #30363d;
+            max-width: 98vw;
         }
         img.video-feed {
-            max-width: 95vw;
-            max-height: 80vh;
+            width: 100%;
+            max-width: 1280px;
+            max-height: 68vh;
             border-radius: 8px;
             display: block;
+            margin: 0 auto;
+            background: #000;
         }
-        .badge {
-            display: inline-block;
-            background: #004422;
-            color: #00ff88;
-            padding: 4px 12px;
+        .controls-toolbar {
+            margin-top: 14px;
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            gap: 10px;
+        }
+        .btn {
+            background: #21262d;
+            color: #c9d1d9;
+            border: 1px solid #30363d;
+            padding: 10px 18px;
+            border-radius: 8px;
+            font-size: 0.95rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.15s ease-in-out;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+        }
+        .btn:hover {
+            transform: translateY(-1px);
+        }
+        .btn-capture {
+            background: #238636;
+            color: #ffffff;
+            border-color: #2ea043;
+            box-shadow: 0 2px 8px rgba(35, 134, 54, 0.4);
+        }
+        .btn-capture:hover { background: #2ea043; }
+        .btn-view {
+            background: #1f6feb;
+            color: #ffffff;
+            border-color: #388bfd;
+        }
+        .btn-view:hover { background: #388bfd; }
+        .btn-invis {
+            background: #8957e5;
+            color: #ffffff;
+            border-color: #a371f7;
+        }
+        .btn-invis:hover { background: #a371f7; }
+        
+        .status-bar {
+            margin-top: 14px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            gap: 12px;
+            flex-wrap: wrap;
+        }
+        .status-pill {
+            padding: 6px 14px;
             border-radius: 20px;
             font-size: 0.85rem;
-            margin-top: 10px;
-            font-weight: bold;
+            font-weight: 700;
+            letter-spacing: 0.3px;
+        }
+        .pill-missing {
+            background: rgba(248, 81, 73, 0.15);
+            color: #f85149;
+            border: 1px solid #f85149;
+            animation: pulse-red 2s infinite;
+        }
+        .pill-captured {
+            background: rgba(46, 160, 67, 0.15);
+            color: #3fb950;
+            border: 1px solid #3fb950;
+        }
+        .pill-invis-on {
+            background: rgba(163, 113, 247, 0.2);
+            color: #d2a8ff;
+            border: 1px solid #a371f7;
+        }
+        .pill-invis-off {
+            background: rgba(110, 118, 129, 0.2);
+            color: #8b949e;
+            border: 1px solid #30363d;
+        }
+        .pill-gesture {
+            background: rgba(56, 139, 253, 0.15);
+            color: #58a6ff;
+            border: 1px solid #388bfd;
+        }
+        .shortcuts-hint {
+            margin-top: 12px;
+            font-size: 0.82rem;
+            color: #6e7681;
+        }
+        kbd {
+            background: #21262d;
+            border: 1px solid #30363d;
+            border-radius: 4px;
+            padding: 2px 6px;
+            font-family: monospace;
+            color: #c9d1d9;
+        }
+        @keyframes pulse-red {
+            0% { box-shadow: 0 0 0 0 rgba(248, 81, 73, 0.4); }
+            70% { box-shadow: 0 0 0 8px rgba(248, 81, 73, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(248, 81, 73, 0); }
         }
     </style>
 </head>
 <body>
     <h1>GestureInvisibility — Live Video Dashboard</h1>
-    <p>Real-time Computer Vision: Gesture Recognition & Person Segmentation</p>
-    <div class="stream-container">
+    <div class="subtitle">Real-time Computer Vision: Gesture Recognition & Invisibility Compositing</div>
+
+    <div class="stream-card">
         <img class="video-feed" src="/stream.mjpg" alt="Live Stream" />
+        
+        <div class="controls-toolbar">
+            <button class="btn btn-capture" onclick="sendAction('countdown')">
+                📸 Capture Background (3s Countdown)
+            </button>
+            <button class="btn" onclick="sendAction('capture')">
+                ⚡ Instant Capture
+            </button>
+            <button class="btn btn-view" onclick="sendAction('view')">
+                🖥️ Switch View (Single / 3-Screen)
+            </button>
+            <button class="btn btn-invis" onclick="sendAction('invisibility')">
+                👁️ Force Invisibility Toggle
+            </button>
+        </div>
+
+        <div class="status-bar">
+            <span id="badge-bg" class="status-pill pill-missing">🔴 Background: MISSING</span>
+            <span id="badge-invis" class="status-pill pill-invis-off">Mode: VISIBLE</span>
+            <span id="badge-gesture" class="status-pill pill-gesture">Gesture: NO GESTURE</span>
+        </div>
+
+        <div class="shortcuts-hint">
+            Keyboard Shortcuts: <kbd>B</kbd> Capture Background | <kbd>V</kbd> Switch View | <kbd>I</kbd> Toggle Invisibility | <kbd>+</kbd>/<kbd>-</kbd> Threshold
+        </div>
     </div>
-    <div>
-        <span class="badge">● LIVE STREAM ACTIVE</span>
-    </div>
+
+    <script>
+        function sendAction(cmd) {
+            fetch('/api/action?cmd=' + encodeURIComponent(cmd))
+                .then(r => r.json())
+                .then(data => console.log('Action dispatched:', data))
+                .catch(err => console.error('Failed to dispatch action:', err));
+        }
+
+        // Allow keyboard shortcuts directly inside the browser window
+        window.addEventListener('keydown', function(e) {
+            const key = e.key.toLowerCase();
+            if (key === 'b') {
+                sendAction('countdown');
+            } else if (key === 'v') {
+                sendAction('view');
+            } else if (key === 'i') {
+                sendAction('invisibility');
+            } else if (key === '+' || key === '=') {
+                sendAction('threshold_up');
+            } else if (key === '-' || key === '_') {
+                sendAction('threshold_down');
+            }
+        });
+
+        // Poll status every 800ms to keep badges updated
+        setInterval(function() {
+            fetch('/api/status')
+                .then(r => r.json())
+                .then(status => {
+                    const badgeBg = document.getElementById('badge-bg');
+                    const badgeInvis = document.getElementById('badge-invis');
+                    const badgeGesture = document.getElementById('badge-gesture');
+
+                    if (status.has_background) {
+                        badgeBg.className = 'status-pill pill-captured';
+                        badgeBg.textContent = '🟢 Background: CAPTURED (Ready!)';
+                    } else {
+                        badgeBg.className = 'status-pill pill-missing';
+                        badgeBg.textContent = '🔴 Background: NOT CAPTURED (Click "Capture Background")';
+                    }
+
+                    if (status.invis_status.includes('INVISIBLE')) {
+                        badgeInvis.className = 'status-pill pill-invis-on';
+                        badgeInvis.textContent = '✨ Mode: ' + status.invis_status;
+                    } else {
+                        badgeInvis.className = 'status-pill pill-invis-off';
+                        badgeInvis.textContent = 'Mode: VISIBLE';
+                    }
+
+                    badgeGesture.textContent = 'Gesture: ' + status.gesture_status;
+                })
+                .catch(err => {});
+        }, 800);
+    </script>
 </body>
 </html>
 """
             self.wfile.write(html_content.encode("utf-8"))
 
-        elif self.path == "/stream.mjpg":
+        elif path == "/stream.mjpg":
             self.send_response(200)
             self.send_header("Age", "0")
             self.send_header("Cache-Control", "no-cache, private")
@@ -129,6 +313,27 @@ class StreamingHandler(http.server.BaseHTTPRequestHandler):
                 pass
             except Exception as e:
                 logger.debug("Streaming client disconnected: %s", e)
+
+        elif path == "/api/action":
+            query_params = urllib.parse.parse_qs(parsed_url.query)
+            cmd = query_params.get("cmd", [""])[0]
+
+            if self.server_ref and cmd:
+                self.server_ref.command_queue.put(cmd)
+                logger.info("Received web action: '%s'", cmd)
+
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(json.dumps({"status": "ok", "cmd": cmd}).encode("utf-8"))
+
+        elif path == "/api/status":
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            status_obj = self.server_ref.status_data if self.server_ref else {}
+            self.wfile.write(json.dumps(status_obj).encode("utf-8"))
+
         else:
             self.send_error(404)
 
@@ -141,7 +346,7 @@ class ThreadedHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
 
 
 class WebStreamer:
-    """Manages the background HTTP MJPEG streaming server."""
+    """Manages the background HTTP MJPEG streaming server and web control interface."""
 
     def __init__(self, host: str = "127.0.0.1", port: int = 5000) -> None:
         """Initialize WebStreamer.
@@ -153,6 +358,13 @@ class WebStreamer:
         self.host = host
         self.port = port
         self.current_frame: Optional[np.ndarray] = None
+        self.command_queue: queue.Queue = queue.Queue()
+        self.status_data = {
+            "has_background": False,
+            "invis_status": "VISIBLE",
+            "gesture_status": "NO GESTURE",
+            "view_mode": "triptych",
+        }
         self._lock = threading.Lock()
         self._server: Optional[ThreadedHTTPServer] = None
         self._thread: Optional[threading.Thread] = None
@@ -161,6 +373,31 @@ class WebStreamer:
         """Update the latest frame to be served to browser clients."""
         with self._lock:
             self.current_frame = frame.copy()
+
+    def update_status(
+        self,
+        has_background: bool,
+        invis_status: str,
+        gesture_status: str,
+        view_mode: str,
+    ) -> None:
+        """Update status dictionary served via /api/status."""
+        self.status_data = {
+            "has_background": has_background,
+            "invis_status": invis_status,
+            "gesture_status": gesture_status,
+            "view_mode": view_mode,
+        }
+
+    def get_pending_commands(self) -> List[str]:
+        """Retrieve and drain all pending action commands sent from the web browser."""
+        cmds = []
+        while not self.command_queue.empty():
+            try:
+                cmds.append(self.command_queue.get_nowait())
+            except queue.Empty:
+                break
+        return cmds
 
     def start(self) -> bool:
         """Start the background HTTP server."""
