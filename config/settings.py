@@ -69,11 +69,12 @@ class CameraSettings:
     view_mode: str = "triptych"
     filter_background_noise: bool = True
 
-    # Stage 4: Background Compositing & Invisibility Settings
+    # Stage 4 & 5: Background Compositing & Gesture Invisibility Settings
     background_storage_path: str = "data/captured_background.jpg"
     invisibility_soft_edges: bool = True
     invisibility_feather_radius: int = 5
     default_invisibility_state: bool = False
+    invisibility_release_grace_frames: int = 2
 
     def __post_init__(self) -> None:
         """Validate configuration parameters upon initialization."""
@@ -124,6 +125,10 @@ class CameraSettings:
             raise ValueError(
                 f"invisibility_feather_radius must be a positive odd integer, got {self.invisibility_feather_radius}"
             )
+        if self.invisibility_release_grace_frames < 0:
+            raise ValueError(
+                f"invisibility_release_grace_frames must be non-negative, got {self.invisibility_release_grace_frames}"
+            )
 
 
 def get_default_settings() -> CameraSettings:
@@ -137,6 +142,7 @@ def get_default_settings() -> CameraSettings:
         GESTURE_MODEL_PATH: str
         GESTURE_ACTIVATION_FRAMES: int
         GESTURE_DEACTIVATION_FRAMES: int
+        GESTURE_RELEASE_GRACE_FRAMES: int
         GESTURE_SEG_MODEL_PATH: str
         GESTURE_SEG_THRESHOLD: float
         GESTURE_VIEW_MODE: str
@@ -152,6 +158,7 @@ def get_default_settings() -> CameraSettings:
     model_path = os.environ.get("GESTURE_MODEL_PATH", "models/gesture_recognizer.task")
     act_frames = int(os.environ.get("GESTURE_ACTIVATION_FRAMES", "3"))
     deact_frames = int(os.environ.get("GESTURE_DEACTIVATION_FRAMES", "5"))
+    grace_frames = int(os.environ.get("GESTURE_RELEASE_GRACE_FRAMES", "2"))
     seg_model_path = os.environ.get(
         "GESTURE_SEG_MODEL_PATH", "models/selfie_segmenter_landscape.tflite"
     )
@@ -167,6 +174,7 @@ def get_default_settings() -> CameraSettings:
         gesture_model_path=model_path,
         gesture_activation_frames=act_frames,
         gesture_deactivation_frames=deact_frames,
+        invisibility_release_grace_frames=grace_frames,
         segmentation_model_path=seg_model_path,
         segmentation_threshold=seg_threshold,
         view_mode=view_mode,

@@ -111,6 +111,8 @@ class TestCameraSettings:
             CameraSettings(view_mode="invalid_mode")
         with pytest.raises(ValueError, match="segmentation_model_path cannot be empty"):
             CameraSettings(segmentation_model_path="   ")
+        with pytest.raises(ValueError, match="invisibility_release_grace_frames must be non-negative"):
+            CameraSettings(invisibility_release_grace_frames=-1)
 
 
 class TestGetDefaultSettings:

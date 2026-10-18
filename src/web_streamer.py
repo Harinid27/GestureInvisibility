@@ -228,6 +228,9 @@ class StreamingHandler(http.server.BaseHTTPRequestHandler):
             <button class="btn btn-invis" onclick="sendAction('invisibility')">
                 👁️ Force Invisibility Toggle
             </button>
+            <button class="btn" style="background: #238636; color: #fff; border-color: #2ea043;" onclick="sendAction('toggle_diagnostics')">
+                🧹 Toggle Clean Video (OBS Mode)
+            </button>
         </div>
 
         <div class="status-bar">
@@ -242,7 +245,7 @@ class StreamingHandler(http.server.BaseHTTPRequestHandler):
         </div>
 
         <div class="shortcuts-hint">
-            Keyboard Shortcuts: <kbd>B</kbd> Recapture Background | <kbd>C</kbd> Delete/Reset BG | <kbd>V</kbd> Switch View | <kbd>I</kbd> Toggle Invisibility
+            Keyboard Shortcuts: <kbd>B</kbd> Recapture BG | <kbd>C</kbd> Reset BG | <kbd>V</kbd> Switch View | <kbd>D</kbd> Toggle Clean/HUD | <kbd>I</kbd> Toggle Invisibility
         </div>
     </div>
 
@@ -262,6 +265,8 @@ class StreamingHandler(http.server.BaseHTTPRequestHandler):
                 sendAction('clear');
             } else if (key === 'v') {
                 sendAction('view');
+            } else if (key === 'd') {
+                sendAction('toggle_diagnostics');
             } else if (key === 'i') {
                 sendAction('invisibility');
             } else if (key === '+' || key === '=') {

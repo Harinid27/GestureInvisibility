@@ -33,3 +33,7 @@ captures/
 # Model weights (auto-downloaded from official URLs)
 models/*.task
 models/*.tflite
+
+# User-captured background frames
+data/*.jpg
+data/*.png

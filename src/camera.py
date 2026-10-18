@@ -173,7 +173,7 @@ class CameraManager:
     def draw_diagnostics(
         self,
         frame: np.ndarray,
-        custom_status: str = "Stage 4: Invisibility Compositing",
+        custom_status: str = "Stage 5: Gesture Invisibility",
         gesture_status: str = "NO GESTURE",
         raw_gesture: str = "None",
         raw_confidence: float = 0.0,
@@ -204,14 +204,20 @@ class CameraManager:
         h, w = annotated.shape[:2]
 
         fps = self.fps_counter.fps
-        is_invisible = (invis_status == "INVISIBLE")
+        is_invisible = "INVISIBLE" in invis_status
+        is_blocked = "BLOCKED" in invis_status
         is_peace_active = (gesture_status == "PEACE SIGN DETECTED")
 
         # 1. Top-Center Prominent Status Banner
         if is_invisible:
-            banner_text = "[ INVISIBLE MODE ACTIVE ]"
+            banner_text = f"[ {invis_status} ]"
             badge_bg_color = (120, 80, 0)      # Rich teal/cyan badge
             badge_border_color = (255, 200, 0) # Bright cyan border
+            banner_text_color = (255, 255, 255)
+        elif is_blocked:
+            banner_text = "[ INVISIBILITY BLOCKED: CAPTURE BG (PRESS 'B') ]"
+            badge_bg_color = (0, 40, 140)      # Amber / warning badge
+            badge_border_color = (0, 140, 255) # Bright orange border
             banner_text_color = (255, 255, 255)
         elif is_peace_active:
             banner_text = "[ PEACE SIGN DETECTED ]"

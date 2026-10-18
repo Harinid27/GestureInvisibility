@@ -40,6 +40,12 @@ from src.background_manager import BackgroundManager
 from src.camera import CameraManager
 from src.compositor import InvisibilityCompositor
 from src.gesture_detector import GestureDetector
+from src.invisibility_controller import (
+    ControllerStatus,
+    InvisibilityController,
+    InvisibilityMode,
+    TriggerSource,
+)
 from src.person_segmenter import PersonSegmenter
 from src.web_streamer import WebStreamer
 
@@ -49,7 +55,7 @@ logger = logging.getLogger("GestureInvisibility")
 def parse_arguments(args: Optional[List[str]] = None) -> argparse.Namespace:
     """Parse command-line arguments for custom runtime options."""
     parser = argparse.ArgumentParser(
-        description="GestureInvisibility Stage 4: Real-Time Invisibility Compositing"
+        description="GestureInvisibility: Peace-Sign-Controlled Invisibility & OBS Virtual Camera (Stages 5 & 6)"
     )
     # Stage 1 Camera Arguments
     parser.add_argument(
@@ -148,6 +154,25 @@ def parse_arguments(args: Optional[List[str]] = None) -> argparse.Namespace:
         help="Kernel size for boundary feathering (default: 5).",
     )
 
+    # Stage 5 & 6 Invisibility & OBS Virtual Camera Options
+    parser.add_argument(
+        "--window-title",
+        type=str,
+        default="GestureInvisibility Output",
+        help="Dedicated title for the preview window (used for OBS Window Capture, default: 'GestureInvisibility Output').",
+    )
+    parser.add_argument(
+        "--grace-frames",
+        type=int,
+        default=2,
+        help="Consecutive frames of grace to hold invisibility on brief gesture dropouts (default: 2).",
+    )
+    parser.add_argument(
+        "--clean-output",
+        action="store_true",
+        help="Start in Clean OBS Mode with diagnostic HUD hidden (pure composite video for meetings).",
+    )
+
     # Web Browser Streaming Options
     parser.add_argument(
         "--web-port",
@@ -168,6 +193,7 @@ def run_pipeline(
     show_landmarks: bool = True,
     web_port: int = 5000,
     headless: bool = False,
+    clean_output: bool = False,
 ) -> int:
     """Execute the camera acquisition, gesture recognition, segmentation, and compositing pipeline.
 
@@ -176,22 +202,29 @@ def run_pipeline(
         show_landmarks: Whether to render hand keypoints and skeleton.
         web_port: Port number for browser streaming server.
         headless: If True, skips native OpenCV window and serves only via web browser.
+        clean_output: If True, hides diagnostic HUD overlays for pristine OBS capture.
 
     Returns:
         Exit status code (0 for clean exit, 1 for fatal error).
     """
-    logger.info("Initializing GestureInvisibility Stage 4 Pipeline...")
+    logger.info("Initializing GestureInvisibility Stage 5 & 6 Pipeline...")
 
     camera = CameraManager(settings)
     gesture_detector = GestureDetector(settings)
     person_segmenter = PersonSegmenter(settings)
     background_manager = BackgroundManager(settings)
     compositor = InvisibilityCompositor(settings, background_manager)
+    invisibility_controller = InvisibilityController(
+        settings=settings,
+        release_grace_frames=settings.invisibility_release_grace_frames,
+    )
     web_streamer = WebStreamer(port=web_port)
 
     current_view_mode = settings.view_mode
     view_modes_cycle = ["triptych", "composite", "live", "mask", "overlay"]
     current_threshold = settings.segmentation_threshold
+    show_diagnostics_active = settings.show_diagnostics and not clean_output
+    previous_invis_state = False
 
     # Transient notification banner management
     notification_msg = ""
@@ -228,17 +261,19 @@ def run_pipeline(
             set_notification("STEP OUT OF FRAME & PRESS 'B' TO CAPTURE BACKGROUND", 5.0)
 
         logger.info("=" * 65)
-        logger.info("STAGE 4 KEYBOARD CONTROLS:")
-        logger.info("  [B] Capture empty background (Step out of view first!)")
-        logger.info("  [I] Toggle INVISIBILITY mode (VISIBLE <--> INVISIBLE)")
+        logger.info("STAGE 5 & 6 KEYBOARD CONTROLS:")
+        logger.info("  [B] Recapture empty background (Auto-Wait verification)")
+        logger.info("  [C] Delete & Reset background")
+        logger.info("  [I] Manual Invisibility Lock (Fallback / Testing)")
+        logger.info("  [D] Toggle Clean OBS Mode (Hide/Show HUD Diagnostics)")
         logger.info("  [V] Cycle View (Triptych -> Composite -> Live -> Mask -> Overlay)")
         logger.info("  [+] / [-] Adjust segmentation threshold")
         logger.info("  [Q] or [ESC] Clean exit")
         logger.info("=" * 65)
-        logger.info("VIEWING OPTIONS:")
+        logger.info("VIEWING & OBS INTEGRATION:")
         if not headless:
-            logger.info("  A) Desktop Window: '%s'", settings.window_title)
-        logger.info("  B) Web Browser:    http://localhost:%d", web_port)
+            logger.info("  A) Desktop Output Window: '%s' (Use for OBS Window Capture)", settings.window_title)
+        logger.info("  B) Web Browser Control:   http://localhost:%d", web_port)
         logger.info("=" * 65)
 
         # Active countdown and auto-wait capture state
@@ -287,19 +322,27 @@ def run_pipeline(
                         set_notification("✅ Background captured! Show PEACE SIGN to disappear!", 5.0)
                 elif wcmd in ("clear", "delete_bg", "reset"):
                     background_manager.clear(delete_file=True)
-                    compositor.set_invisible(False)
+                    invisibility_controller.reset()
                     try:
                         import winsound
                         winsound.Beep(600, 150)
                     except Exception:
                         pass
                     set_notification("🗑️ Background deleted! Ready to capture a new one with [B].", 4.0)
-                elif wcmd == "invisibility":
-                    if not background_manager.has_background:
-                        set_notification("CANNOT DISAPPEAR: Capture background first with [B]!", 4.0)
+                elif wcmd in ("invisibility", "i"):
+                    toggled = invisibility_controller.toggle_manual(has_background=background_manager.has_background)
+                    if toggled:
+                        set_notification("👁️ MANUAL INVISIBILITY LOCKED: ON (Press 'I' to release)", 3.0)
+                    elif invisibility_controller.is_blocked:
+                        set_notification(invisibility_controller.warning_message, 4.0)
                     else:
-                        new_state = compositor.toggle()
-                        set_notification("INVISIBILITY: " + ("ON (INVISIBLE)" if new_state else "OFF (VISIBLE)"), 3.0)
+                        set_notification("👁️ MANUAL INVISIBILITY RELEASED (Gesture Control Active)", 3.0)
+                elif wcmd in ("toggle_diagnostics", "d"):
+                    show_diagnostics_active = not show_diagnostics_active
+                    set_notification(
+                        "🧹 OBS CLEAN MODE: " + ("OFF (HUD Visible)" if show_diagnostics_active else "ON (Pure Video)"),
+                        2.5,
+                    )
                 elif wcmd == "view":
                     current_idx = view_modes_cycle.index(current_view_mode)
                     current_view_mode = view_modes_cycle[(current_idx + 1) % len(view_modes_cycle)]
@@ -365,14 +408,30 @@ def run_pipeline(
                                 pass
                             set_notification("✅ SUCCESS! Background captured! Sit down & show PEACE SIGN!", 6.0)
 
-            # 3. Person / Background Compositing (Gesture-Activated & Manual Toggle)
-            gesture_active = gesture_res.is_confirmed
-            should_disappear = gesture_active or compositor.is_invisible
+            # 3. Gesture-Driven Invisibility State Machine (Stage 5)
+            ctrl_status = invisibility_controller.update(
+                gesture_res,
+                has_background=background_manager.has_background,
+            )
+            should_disappear = ctrl_status.is_invisible
+            invis_str = ctrl_status.display_label
+            bg_str = "CAPTURED" if background_manager.has_background else "MISSING (Press 'B')"
 
-            # If user shows peace sign but has not captured background, provide guidance
-            if gesture_active and not background_manager.has_background and countdown_target_time is None:
-                if frame_count % 45 == 0:
-                    set_notification("PEACE SIGN DETECTED! Step aside & press [B] to capture background first!", 2.5)
+            # Audio transition chime on state changes
+            if should_disappear != previous_invis_state:
+                previous_invis_state = should_disappear
+                try:
+                    import winsound
+                    if should_disappear:
+                        winsound.Beep(1600, 120)  # High chime: Disappeared
+                    else:
+                        winsound.Beep(900, 120)   # Lower chime: Reappeared
+                except Exception:
+                    pass
+
+            # Display controller warning if active
+            if ctrl_status.warning_message and not notification_msg:
+                set_notification(ctrl_status.warning_message, 2.0)
 
             composite_frame, was_composited = compositor.composite(
                 frame,
@@ -380,18 +439,6 @@ def run_pipeline(
                 confidence_mask=seg_res.confidence_mask,
                 force_invisible=should_disappear,
             )
-
-            # Invisibility status strings for HUD
-            if gesture_active and background_manager.has_background:
-                invis_str = "INVISIBLE (PEACE SIGN)"
-            elif compositor.is_invisible and background_manager.has_background:
-                invis_str = "INVISIBLE (MANUAL 'I')"
-            elif should_disappear and not background_manager.has_background:
-                invis_str = "BLOCKED (CAPTURE BG FIRST)"
-            else:
-                invis_str = "VISIBLE"
-
-            bg_str = "CAPTURED" if background_manager.has_background else "MISSING (Press 'B')"
 
             # Update status data for web browser client
             web_streamer.update_status(
@@ -411,10 +458,10 @@ def run_pipeline(
                 else frame.copy()
             )
 
-            if settings.show_diagnostics:
+            if show_diagnostics_active:
                 live_feed = camera.draw_diagnostics(
                     live_feed,
-                    custom_status="Stage 4: Invisibility Compositing",
+                    custom_status="Stage 5: Gesture Invisibility",
                     gesture_status=gesture_res.status_text,
                     raw_gesture=gesture_res.raw_gesture,
                     raw_confidence=gesture_res.raw_score,
@@ -428,12 +475,12 @@ def run_pipeline(
             # 5. Prepare View 2: Grayscale Person Binary Mask
             mask_display = cv2.cvtColor(seg_res.binary_mask, cv2.COLOR_GRAY2BGR)
 
-            # 6. Prepare View 3: Invisibility Composite Frame (with HUD if in composite-only mode)
+            # 6. Prepare View 3: Invisibility Composite Frame (Clean for OBS or with HUD if enabled)
             composite_display = composite_frame.copy()
-            if settings.show_diagnostics and current_view_mode == "composite":
+            if show_diagnostics_active and current_view_mode == "composite":
                 composite_display = camera.draw_diagnostics(
                     composite_display,
-                    custom_status="Stage 4: Invisibility Compositing",
+                    custom_status="Stage 5: Gesture Invisibility",
                     gesture_status=gesture_res.status_text,
                     raw_gesture=gesture_res.raw_gesture,
                     raw_confidence=gesture_res.raw_score,
@@ -516,7 +563,7 @@ def run_pipeline(
             # Clear / Reset Background on 'C' or 'c'
             if key in (ord("c"), ord("C")):
                 background_manager.clear(delete_file=True)
-                compositor.set_invisible(False)
+                invisibility_controller.reset()
                 try:
                     import winsound
                     winsound.Beep(600, 150)
@@ -524,17 +571,28 @@ def run_pipeline(
                     pass
                 set_notification("🗑️ Background deleted! Ready to capture a new one with [B].", 4.0)
 
-            # Toggle Invisibility Mode on 'I' or 'i'
+            # Toggle Invisibility Mode on 'I' or 'i' (Manual Lock Override)
             if key in (ord("i"), ord("I")):
-                if not background_manager.has_background:
-                    set_notification("CANNOT DISAPPEAR: Capture background first with [B]!", 4.0)
-                    logger.warning("Invisibility toggle rejected: empty background not yet captured.")
+                toggled = invisibility_controller.toggle_manual(has_background=background_manager.has_background)
+                if toggled:
+                    set_notification("👁️ MANUAL INVISIBILITY LOCKED: ON (Press 'I' to release)")
+                elif invisibility_controller.is_blocked:
+                    set_notification(invisibility_controller.warning_message, 4.0)
+                    logger.warning("Manual invisibility rejected: empty background not yet captured.")
                 else:
-                    new_state = compositor.toggle()
-                    if new_state:
-                        set_notification("INVISIBILITY ACTIVATED! (Person Disappeared)")
-                    else:
-                        set_notification("VISIBLE MODE RESTORED")
+                    set_notification("👁️ MANUAL INVISIBILITY RELEASED (Gesture Control Active)")
+
+            # Toggle Clean Video (OBS Mode / HUD Diagnostics) on 'D' or 'd'
+            if key in (ord("d"), ord("D")):
+                show_diagnostics_active = not show_diagnostics_active
+                logger.info(
+                    "Diagnostics overlay toggled: %s",
+                    "ENABLED" if show_diagnostics_active else "DISABLED (CLEAN OBS MODE)",
+                )
+                set_notification(
+                    "🧹 OBS CLEAN MODE: " + ("OFF (HUD Visible)" if show_diagnostics_active else "ON (Pure Video)"),
+                    2.5,
+                )
 
             # Toggle view mode on 'V' or 'v'
             if key in (ord("v"), ord("V")):
@@ -588,10 +646,12 @@ def main() -> None:
             frame_width=args.width,
             frame_height=args.height,
             target_fps=args.fps,
+            window_title=args.window_title,
             show_diagnostics=not args.no_diagnostics,
             gesture_model_path=args.model_path,
             gesture_activation_frames=args.activation_frames,
             gesture_deactivation_frames=args.deactivation_frames,
+            invisibility_release_grace_frames=args.grace_frames,
             segmentation_model_path=args.segmentation_model,
             segmentation_threshold=args.threshold,
             view_mode=args.view_mode,
@@ -608,6 +668,7 @@ def main() -> None:
         show_landmarks=not args.no_landmarks,
         web_port=args.web_port,
         headless=args.headless,
+        clean_output=args.clean_output,
     )
     sys.exit(exit_code)
 
