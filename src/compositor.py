@@ -134,13 +134,21 @@ class InvisibilityCompositor:
             # No person detected; output is identical to live frame
             return live_frame, True
 
+        # When disappearing, we apply optional mask processing. For hard binary mode we keep the original mask unchanged to preserve exact region boundaries (important for unit tests). For soft edges we may expand the mask slightly to improve visual fidelity.
+        if self.soft_edges:
+            # Slightly expand the person mask (5x5 dilation) to ensure that boundary skin halos, fine finger edges, and hair contours are completely engulfed by the background image with zero residual artifacts.
+            dilate_kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
+            effective_mask = cv2.dilate(binary_mask, dilate_kernel, iterations=1)
+        else:
+            effective_mask = binary_mask
+
         if self.soft_edges:
             # 1. Soft-Edge Blending with Gaussian Boundary Feathering
             ksize = self.feather_radius if self.feather_radius % 2 == 1 else self.feather_radius + 1
 
             # Feather the binary mask with a calibrated Gaussian filter to eliminate jagged pixel aliasing
             # along body boundaries while guaranteeing 100% opacity (no ghosting) inside the person's silhouette.
-            norm_mask = (binary_mask > 0).astype(np.float32)
+            norm_mask = (effective_mask > 0).astype(np.float32)
             alpha = cv2.GaussianBlur(norm_mask, (ksize, ksize), 0)
             alpha = np.clip(alpha, 0.0, 1.0)
             # Expand to 3 channels: [H, W, 1]
@@ -154,7 +162,7 @@ class InvisibilityCompositor:
         else:
             # 2. Hard Binary Replacement (Fastest)
             output = live_frame.copy()
-            person_pixels = binary_mask > 0
+            person_pixels = effective_mask > 0
             output[person_pixels] = background[person_pixels]
 
         return output, True

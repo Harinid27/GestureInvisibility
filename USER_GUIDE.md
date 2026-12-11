@@ -37,28 +37,33 @@ cd c:\Harini\Disappear_Meet
 *(You will see `(.venv)` appear at the beginning of your command prompt line).*
 
 ### Step 3: Launch GestureInvisibility
-For Google Meet streaming, launch in **Clean OBS Mode**:
+Simply run:
 ```powershell
-python main.py --view composite --clean-output
+python main.py
 ```
-*(Or if you want to see the 3-panel inspection dashboard with skeletons and masks, run `python main.py`)*
+*(By default, it launches in **Clean OBS Mode** with diagnostic HUD hidden so the desktop window titled **`GestureInvisibility Output`** is instantly ready for Google Meet and OBS Studio without needing extra flags).*
 
-A window titled **`GestureInvisibility Output`** will appear showing your live camera feed.
+Open your browser to **`http://localhost:5000`** to view the live studio dashboard showing:
+1. **Live Camera Feed** (with hand skeleton)
+2. **AI Person Segmentation Mask**
+3. **Actual Disappearance Output** (Google Meet preview)
 
 ---
 
-## 3. Capturing the Empty Background
+## 3. Capturing, Retaking, and Deleting Background
 
 > [!IMPORTANT]
 > The application needs to know what your room looks like **without you in it**.
 
-1. **Step out of the camera's view**: Stand or walk completely outside the camera's view so only your chair, desk, and room wall are visible.
+1. **Step out of the camera's view**: Stand or walk outside the camera's view so only the empty chair, desk, and background are visible.
 2. **Trigger Capture**:
-   - Press **`B`** on your keyboard (or open `http://localhost:5000` on your browser/phone and click **`📸 Recapture Empty Room`**).
+   - Press **`B`** on your keyboard (or click **`📸 Capture Background`** on `http://localhost:5000`).
 3. **Listen for the Chime**:
-   - The AI segmenter monitors the room. Once it confirms the frame is clear of people, you will hear a **BEEP!** chime and see the notice:  
-     `✅ CLEAN EMPTY ROOM CAPTURED! Sit back down & show PEACE SIGN!`
+   - The AI confirms the frame is clear of people, plays a **BEEP!** chime, and saves the empty room to `data/captured_background.jpg`.
 4. **Sit back down**: Return to your normal seat in front of the camera.
+5. **Retake or Delete Anytime**:
+   - To retake: Press **`R`** (or click **`🔄 Retake Background`**).
+   - To delete: Press **`C`** (or click **`🗑️ Delete Background`**).
 
 ---
 

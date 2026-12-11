@@ -16,7 +16,7 @@ from pathlib import Path
 import subprocess
 import sys
 import time
-from typing import List, Optional
+from typing import Any, List, Optional, Sequence
 
 # --- Virtual Environment Auto-Detection (Trampoline) ---
 # If executed using an external environment (e.g. Anaconda base),
@@ -98,14 +98,14 @@ def parse_arguments(args: Optional[List[str]] = None) -> argparse.Namespace:
     parser.add_argument(
         "--activation-frames",
         type=int,
-        default=3,
-        help="Consecutive frames of Victory gesture required to activate (default: 3).",
+        default=2,
+        help="Consecutive frames of Victory gesture required to activate (default: 2).",
     )
     parser.add_argument(
         "--deactivation-frames",
         type=int,
-        default=5,
-        help="Consecutive frames of absence required to deactivate (default: 5).",
+        default=3,
+        help="Consecutive frames of absence required to deactivate (default: 3).",
     )
     parser.add_argument(
         "--no-landmarks",
@@ -123,16 +123,16 @@ def parse_arguments(args: Optional[List[str]] = None) -> argparse.Namespace:
     parser.add_argument(
         "--threshold",
         type=float,
-        default=0.5,
-        help="Person segmentation confidence threshold (0.0 to 1.0, default: 0.5).",
+        default=0.40,
+        help="Person segmentation confidence threshold (0.0 to 1.0, default: 0.40).",
     )
     parser.add_argument(
         "--view-mode",
         "--view",
         type=str,
         choices=["triptych", "composite", "live", "mask", "overlay"],
-        default="triptych",
-        help="Initial visualization layout: 'triptych' (3 panels), 'composite' (1 screen), 'live', 'mask', or 'overlay'.",
+        default="composite",
+        help="Initial visualization layout: 'composite' (1 screen for OBS, default), 'triptych' (3 panels), 'live', 'mask', or 'overlay'.",
     )
 
     # Stage 4 Invisibility & Background Arguments
@@ -170,10 +170,22 @@ def parse_arguments(args: Optional[List[str]] = None) -> argparse.Namespace:
     parser.add_argument(
         "--clean-output",
         action="store_true",
-        help="Start in Clean OBS Mode with diagnostic HUD hidden (pure composite video for meetings).",
+        default=True,
+        help="Start in Clean OBS Mode with diagnostic HUD hidden (default: True, ideal for Google Meet).",
+    )
+    parser.add_argument(
+        "--show-hud",
+        action="store_true",
+        default=False,
+        help="Show diagnostic HUD overlays on the desktop preview window.",
     )
 
     # Web Browser Streaming Options
+    parser.add_argument(
+        "--virtual-camera",
+        action="store_true",
+        help="Stream composited output to a virtual webcam using pyvirtualcam (OBS/Google Meet).",
+    )
     parser.add_argument(
         "--web-port",
         type=int,
@@ -286,10 +298,15 @@ def run_pipeline(
             notification_expiry = time.time() + 10.0
 
         if not headless:
-            cv2.namedWindow(settings.window_title, cv2.WINDOW_AUTOSIZE)
-            cv2.moveWindow(settings.window_title, 40, 40)
+            cv2.namedWindow(settings.window_title, cv2.WINDOW_NORMAL)
+            cv2.resizeWindow(settings.window_title, settings.frame_width, settings.frame_height)
+            try:
+                cv2.setWindowProperty(settings.window_title, cv2.WND_PROP_TOPMOST, 1)
+            except Exception:
+                pass
 
         frame_count = 0
+        last_valid_hand_landmarks: List[Sequence[Any]] = []
         while camera.is_opened():
             success, frame = camera.read_frame()
 
@@ -304,31 +321,55 @@ def run_pipeline(
             # --- PROCESS PENDING WEB COMMANDS (from http://localhost:5000) ---
             web_cmds = web_streamer.get_pending_commands()
             for wcmd in web_cmds:
-                if wcmd in ("autowait_capture", "b"):
-                    autowait_capture_active = True
-                    empty_room_streak = 0
-                    set_notification("🚶 STEP COMPLETELY OUT OF VIEW... Waiting for empty room!", 3.0)
-                elif wcmd == "countdown":
-                    countdown_target_time = time.time() + 3.0
-                    set_notification("⏳ Step aside! Capturing background in 3 seconds...", 3.0)
-                elif wcmd == "capture":
+                if wcmd in ("countdown", "b", "capture_countdown"):
+                    countdown_target_time = time.time() + 3.2
+                    autowait_capture_active = False
+                    set_notification("⏳ STEP ASIDE! Capturing background in 3 seconds...", 3.2)
+                elif wcmd in ("capture_now", "snap", "capture", "s"):
+                    autowait_capture_active = False
+                    countdown_target_time = None
                     success_cap = background_manager.capture(frame)
+                    invisibility_controller.reset()
                     if success_cap:
                         try:
                             import winsound
-                            winsound.Beep(1200, 200)
+                            winsound.Beep(1200, 250)
                         except Exception:
                             pass
-                        set_notification("✅ Background captured! Show PEACE SIGN to disappear!", 5.0)
-                elif wcmd in ("clear", "delete_bg", "reset"):
+                        set_notification("✅ SUCCESS! Background captured! Show PEACE SIGN to disappear!", 5.0)
+                elif wcmd in ("autowait_capture", "capture_autowait"):
+                    autowait_capture_active = True
+                    empty_room_streak = 0
+                    set_notification("🚶 STEP COMPLETELY OUT OF VIEW... Waiting for empty room!", 3.0)
+                elif wcmd in ("retake", "retake_bg", "r"):
                     background_manager.clear(delete_file=True)
                     invisibility_controller.reset()
+                    autowait_capture_active = False
+                    countdown_target_time = time.time() + 3.2
                     try:
                         import winsound
                         winsound.Beep(600, 150)
                     except Exception:
                         pass
-                    set_notification("🗑️ Background deleted! Ready to capture a new one with [B].", 4.0)
+                    set_notification("⏳ Retaking! Step aside, capturing in 3 seconds...", 3.2)
+                elif wcmd in ("clear", "delete", "delete_bg", "reset", "c"):
+                    background_manager.clear(delete_file=True)
+                    invisibility_controller.reset()
+                    autowait_capture_active = False
+                    countdown_target_time = None
+                    try:
+                        import winsound
+                        winsound.Beep(600, 150)
+                    except Exception:
+                        pass
+                    set_notification("🗑️ Background deleted! Click 'Capture Background' to save a new one.", 4.0)
+                elif wcmd.startswith("threshold:"):
+                    try:
+                        val = float(wcmd.split(":")[1])
+                        current_threshold = max(0.1, min(0.9, val))
+                        set_notification(f"AI Sensitivity updated (Threshold: {current_threshold:.2f})", 2.0)
+                    except Exception:
+                        pass
                 elif wcmd in ("invisibility", "i"):
                     toggled = invisibility_controller.toggle_manual(has_background=background_manager.has_background)
                     if toggled:
@@ -393,20 +434,15 @@ def run_pipeline(
                     set_notification(f"⏳ STEP ASIDE! CAPTURING BACKGROUND IN {int(remaining_sec) + 1}...", 1.0)
                 else:
                     countdown_target_time = None
-                    if not is_room_empty:
-                        # User hasn't stepped aside in time; switch to auto-wait instead of capturing their face!
-                        autowait_capture_active = True
-                        empty_room_streak = 0
-                        set_notification("⚠️ You are still in view! Step aside so only the empty room is visible!", 3.0)
-                    else:
-                        success_cap = background_manager.capture(frame)
-                        if success_cap:
-                            try:
-                                import winsound
-                                winsound.Beep(1200, 250)
-                            except Exception:
-                                pass
-                            set_notification("✅ SUCCESS! Background captured! Sit down & show PEACE SIGN!", 6.0)
+                    success_cap = background_manager.capture(frame)
+                    invisibility_controller.reset()
+                    if success_cap:
+                        try:
+                            import winsound
+                            winsound.Beep(1200, 250)
+                        except Exception:
+                            pass
+                        set_notification("✅ SUCCESS! Background captured! Sit down & show PEACE SIGN (✌️) to disappear!", 6.0)
 
             # 3. Gesture-Driven Invisibility State Machine (Stage 5)
             ctrl_status = invisibility_controller.update(
@@ -433,12 +469,45 @@ def run_pipeline(
             if ctrl_status.warning_message and not notification_msg:
                 set_notification(ctrl_status.warning_message, 2.0)
 
+            # Guarantee complete hand disappearance by fusing MediaPipe hand landmarks into mask
+            if gesture_res.hand_landmarks:
+                last_valid_hand_landmarks = gesture_res.hand_landmarks
+            elif not should_disappear:
+                last_valid_hand_landmarks = []
+
+            active_hands = (
+                gesture_res.hand_landmarks
+                if gesture_res.hand_landmarks
+                else (last_valid_hand_landmarks if should_disappear else [])
+            )
+            if active_hands:
+                seg_res.binary_mask = person_segmenter.fuse_hand_landmarks(
+                    seg_res.binary_mask,
+                    active_hands,
+                )
+
             composite_frame, was_composited = compositor.composite(
                 frame,
                 seg_res.binary_mask,
                 confidence_mask=seg_res.confidence_mask,
                 force_invisible=should_disappear,
             )
+            # Virtual camera streaming (if enabled)
+            if settings.virtual_camera:
+                try:
+                    import pyvirtualcam
+                    if not hasattr(settings, "_virtual_cam"):
+                        settings._virtual_cam = pyvirtualcam.Camera(width=1280, height=720, fps=30)
+                        logger.info("Initialized virtual camera for OBS streaming.")
+                    cam = settings._virtual_cam
+                    rgb_frame = composite_frame[:, :, ::-1]
+                    cam.send(rgb_frame)
+                    cam.sleep_until_next_frame()
+                except Exception as exc:
+                    logger.warning("Virtual camera streaming failed: %s", exc)
+
+            # Check if active notification banner has expired
+            active_notice = notification_msg if time.time() < notification_expiry else ""
 
             # Update status data for web browser client
             web_streamer.update_status(
@@ -446,10 +515,10 @@ def run_pipeline(
                 invis_status=invis_str,
                 gesture_status=gesture_res.status_text,
                 view_mode=current_view_mode,
+                notification_msg=active_notice,
+                is_room_empty=is_room_empty,
+                threshold=current_threshold,
             )
-
-            # Check if active notification banner has expired
-            active_notice = notification_msg if time.time() < notification_expiry else ""
 
             # 4. Prepare View 1: Live Feed with Hand Skeleton & HUD
             live_feed = (
@@ -518,8 +587,12 @@ def run_pipeline(
             else:
                 display_frame = live_feed
 
-            # Stream to browser (http://localhost:5000)
-            web_streamer.update_frame(display_frame)
+            # Stream all 3 feeds to browser (http://localhost:5000)
+            web_streamer.update_frames(
+                live=live_feed,
+                mask=seg_res.binary_mask,
+                output=composite_frame,
+            )
 
             if not headless:
                 cv2.imshow(settings.window_title, display_frame)
@@ -554,22 +627,51 @@ def run_pipeline(
                 logger.info("Exit key pressed (%s). Stopping pipeline...", chr(key) if key < 128 else "ESC")
                 break
 
-            # Capture Empty Background on 'B' or 'b' (with auto-wait verification)
+            # Capture Empty Background with 3-sec countdown on 'B' or 'b'
             if key in (ord("b"), ord("B")):
-                autowait_capture_active = True
-                empty_room_streak = 0
-                set_notification("🚶 STEP COMPLETELY OUT OF VIEW... Waiting for empty room!", 3.0)
+                countdown_target_time = time.time() + 3.2
+                autowait_capture_active = False
+                set_notification("⏳ STEP ASIDE! Capturing background in 3 seconds...", 3.2)
 
-            # Clear / Reset Background on 'C' or 'c'
-            if key in (ord("c"), ord("C")):
+            # Snap Instantly on 'S' or 's'
+            if key in (ord("s"), ord("S")):
+                autowait_capture_active = False
+                countdown_target_time = None
+                success_cap = background_manager.capture(frame)
+                invisibility_controller.reset()
+                if success_cap:
+                    try:
+                        import winsound
+                        winsound.Beep(1200, 250)
+                    except Exception:
+                        pass
+                    set_notification("✅ SUCCESS! Background captured! Show PEACE SIGN to disappear!", 5.0)
+
+            # Retake Empty Background on 'R' or 'r' (clear and immediately start 3s countdown)
+            if key in (ord("r"), ord("R")):
                 background_manager.clear(delete_file=True)
                 invisibility_controller.reset()
+                autowait_capture_active = False
+                countdown_target_time = time.time() + 3.2
                 try:
                     import winsound
                     winsound.Beep(600, 150)
                 except Exception:
                     pass
-                set_notification("🗑️ Background deleted! Ready to capture a new one with [B].", 4.0)
+                set_notification("⏳ Retaking! Step aside, capturing in 3 seconds...", 3.2)
+
+            # Clear / Reset Background on 'C' or 'c'
+            if key in (ord("c"), ord("C")):
+                background_manager.clear(delete_file=True)
+                invisibility_controller.reset()
+                autowait_capture_active = False
+                countdown_target_time = None
+                try:
+                    import winsound
+                    winsound.Beep(600, 150)
+                except Exception:
+                    pass
+                set_notification("🗑️ Background deleted! Press [B] or click 'Capture' to save a new one.", 4.0)
 
             # Toggle Invisibility Mode on 'I' or 'i' (Manual Lock Override)
             if key in (ord("i"), ord("I")):
@@ -658,17 +760,19 @@ def main() -> None:
             background_storage_path=args.background_path,
             invisibility_soft_edges=not args.hard_edges,
             invisibility_feather_radius=args.feather_radius,
+            virtual_camera=args.virtual_camera,
         )
     except ValueError as val_err:
         logger.error("Invalid configuration parameter: %s", val_err)
         sys.exit(1)
 
+    clean_out = args.clean_output and not args.show_hud
     exit_code = run_pipeline(
         settings,
         show_landmarks=not args.no_landmarks,
         web_port=args.web_port,
         headless=args.headless,
-        clean_output=args.clean_output,
+        clean_output=clean_out,
     )
     sys.exit(exit_code)
 

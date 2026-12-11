@@ -57,13 +57,13 @@ class CameraSettings:
     min_hand_detection_confidence: float = 0.5
     min_hand_presence_confidence: float = 0.5
     min_tracking_confidence: float = 0.5
-    gesture_activation_frames: int = 3
-    gesture_deactivation_frames: int = 5
+    gesture_activation_frames: int = 2
+    gesture_deactivation_frames: int = 3
     target_gesture: str = "Victory"
 
     # Stage 3: Person Segmentation Settings
     segmentation_model_path: str = "models/selfie_segmenter_landscape.tflite"
-    segmentation_threshold: float = 0.5
+    segmentation_threshold: float = 0.40
     segmentation_overlay_color: Tuple[int, int, int] = (0, 255, 128)
     segmentation_overlay_alpha: float = 0.45
     view_mode: str = "triptych"
@@ -75,6 +75,7 @@ class CameraSettings:
     invisibility_feather_radius: int = 5
     default_invisibility_state: bool = False
     invisibility_release_grace_frames: int = 2
+    virtual_camera: bool = False
 
     def __post_init__(self) -> None:
         """Validate configuration parameters upon initialization."""

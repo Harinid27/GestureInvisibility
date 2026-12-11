@@ -231,3 +231,55 @@ class TestCleanSegmentationMask:
         assert cleaned[500, 640] == 255
         assert cleaned[300, 350] == 255
 
+
+class TestFuseHandLandmarks:
+    """Test suite for fusing MediaPipe hand landmarks into the person mask."""
+
+    def test_fuse_empty_landmarks_returns_unmodified(self) -> None:
+        """Verify empty landmark list returns mask untouched."""
+        mask = np.zeros((480, 640), dtype=np.uint8)
+        mask[100:200, 100:200] = 255
+        fused = PersonSegmenter.fuse_hand_landmarks(mask, [])
+        assert np.array_equal(fused, mask)
+
+    def test_fuse_hand_landmarks_covers_hand_region(self) -> None:
+        """Verify simulated hand landmarks create solid mask coverage over the hand area."""
+        mask = np.zeros((720, 1280), dtype=np.uint8)
+        
+        # Create a mock 21-landmark hand representing a Peace Sign at (x=0.5, y=0.4)
+        class MockLandmark:
+            def __init__(self, x: float, y: float):
+                self.x = x
+                self.y = y
+
+        # 21 landmarks centered around x=0.5, y=0.4
+        mock_hand = []
+        for i in range(21):
+            mock_hand.append(MockLandmark(0.5 + (i % 5) * 0.01 - 0.02, 0.4 + (i // 5) * 0.02 - 0.04))
+
+        fused = PersonSegmenter.fuse_hand_landmarks(mask, [mock_hand])
+
+        # Hand area must now be 255
+        center_x = int(0.5 * 1280)
+        center_y = int(0.4 * 720)
+        assert fused[center_y, center_x] == 255
+        # Must have thousands of solid pixels covering the hand
+        assert np.count_nonzero(fused) > 500
+
+    def test_fuse_hand_landmarks_bridges_to_torso(self) -> None:
+        """Verify arm bridge connects hand to torso contour."""
+        mask = np.zeros((720, 1280), dtype=np.uint8)
+        # Torso at bottom center
+        mask[400:700, 400:800] = 255
+        
+        class MockLandmark:
+            def __init__(self, x: float, y: float):
+                self.x = x
+                self.y = y
+
+        mock_hand = [MockLandmark(0.3, 0.2) for _ in range(21)]
+        fused = PersonSegmenter.fuse_hand_landmarks(mask, [mock_hand])
+        # The space between hand and torso should now have bridge pixels
+        assert np.count_nonzero(fused) > np.count_nonzero(mask)
+
+

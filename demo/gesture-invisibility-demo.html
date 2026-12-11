@@ -1,0 +1,3201 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GestureInvisibility — Vanish from Google Meet with a peace sign</title>
+<meta name="description" content="GestureInvisibility is a real-time computer-vision app that removes you from your webcam feed when you show a peace sign. Try the interactive browser demo.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='24' fill='%235eead4'/><text x='50' y='70' font-size='54' text-anchor='middle'>✌</text></svg>">
+<style>
+  :root{
+    --bg:#070b12;
+    --bg-2:#0a101a;
+    --panel:rgba(17,25,40,.72);
+    --panel-2:rgba(12,18,30,.9);
+    --line:rgba(148,163,184,.14);
+    --line-strong:rgba(148,163,184,.24);
+    --text:#e9effa;
+    --muted:#94a4bb;
+    --dim:#64748b;
+    --mint:#5eead4;
+    --mint-2:#2dd4bf;
+    --sky:#7dd3fc;
+    --violet:#a78bfa;
+    --amber:#fbbf24;
+    --rose:#fb7185;
+    --radius:18px;
+    --shadow:0 40px 90px -50px #000;
+    --font:"Inter","Segoe UI Variable","Segoe UI",system-ui,-apple-system,sans-serif;
+    --mono:ui-monospace,"Cascadia Code","SFMono-Regular",Menlo,Consolas,monospace;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{
+    margin:0;
+    background:var(--bg);
+    color:var(--text);
+    font-family:var(--font);
+    font-size:15px;
+    line-height:1.55;
+    -webkit-font-smoothing:antialiased;
+    text-rendering:optimizeLegibility;
+    overflow-x:hidden;
+  }
+  body::before{
+    content:"";
+    position:fixed;
+    inset:0;
+    z-index:-1;
+    pointer-events:none;
+    background:
+      radial-gradient(900px 620px at 82% -12%, rgba(94,234,212,.11), transparent 62%),
+      radial-gradient(760px 540px at 2% 8%, rgba(129,140,248,.12), transparent 60%),
+      radial-gradient(1000px 700px at 52% 112%, rgba(45,212,191,.06), transparent 62%);
+  }
+  ::selection{background:rgba(94,234,212,.26);color:#fff}
+  a{color:inherit}
+  button{font:inherit;color:inherit}
+  h1,h2,h3,h4{margin:0}
+  p{margin:0}
+  svg{display:block}
+  .wrap{width:min(1200px,calc(100% - 48px));margin-inline:auto}
+  .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+
+  /* ---------- Buttons & atoms ---------- */
+  .btn{
+    display:inline-flex;align-items:center;justify-content:center;gap:9px;
+    border:1px solid transparent;border-radius:12px;padding:11px 16px;
+    font-size:13.5px;font-weight:600;letter-spacing:-.005em;cursor:pointer;
+    text-decoration:none;white-space:nowrap;
+    transition:transform .16s ease, background .2s ease, border-color .2s ease, box-shadow .2s ease, color .2s ease;
+  }
+  .btn:active{transform:translateY(1px)}
+  .btn:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
+  .btn-primary{background:linear-gradient(135deg,#5eead4,#7dd3fc);color:#05131a;box-shadow:0 16px 38px -18px rgba(94,234,212,.85)}
+  .btn-primary:hover{transform:translateY(-1px);box-shadow:0 22px 46px -18px rgba(94,234,212,.95)}
+  .btn-ghost{background:rgba(255,255,255,.035);border-color:var(--line-strong);color:var(--text)}
+  .btn-ghost:hover{background:rgba(255,255,255,.07)}
+  .btn[hidden]{display:none!important}
+  .btn-full{width:100%;margin-top:2px}
+  .btn-sm{padding:8px 12px;font-size:12px;border-radius:10px}
+  .btn-peace{background:linear-gradient(135deg,rgba(94,234,212,.14),rgba(167,139,250,.14));border-color:rgba(94,234,212,.32);color:#b9f6eb}
+  .btn-peace:hover{background:linear-gradient(135deg,rgba(94,234,212,.22),rgba(167,139,250,.22))}
+  .btn-peace.is-on{background:linear-gradient(135deg,rgba(94,234,212,.32),rgba(125,211,252,.22));border-color:rgba(94,234,212,.6);color:#ecfffb;box-shadow:0 0 0 1px rgba(94,234,212,.2) inset}
+  kbd{
+    font-family:var(--mono);font-size:10.5px;line-height:1;padding:3px 6px;border-radius:6px;
+    background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.13);
+    border-bottom-width:2px;color:#cbd5e1;white-space:nowrap;
+  }
+  .eyebrow{
+    display:inline-flex;align-items:center;gap:8px;
+    font-size:10.5px;font-weight:700;letter-spacing:.19em;text-transform:uppercase;color:var(--mint);
+  }
+  .eyebrow::before{content:"";width:18px;height:1px;background:linear-gradient(90deg,var(--mint),transparent)}
+  .grad-text{background:linear-gradient(100deg,#5eead4 6%,#7dd3fc 54%,#a78bfa 98%);-webkit-background-clip:text;background-clip:text;color:transparent}
+  .muted{color:var(--muted)}
+  .tiny{font-size:10.5px;line-height:1.5;color:var(--dim)}
+  .dot{width:6px;height:6px;border-radius:50%;background:var(--mint);box-shadow:0 0 10px rgba(94,234,212,.9);flex:none}
+
+  /* ---------- Nav ---------- */
+  .nav{
+    position:sticky;top:0;z-index:60;
+    background:rgba(7,11,18,.72);
+    border-bottom:1px solid var(--line);
+    backdrop-filter:blur(18px) saturate(1.3);
+    -webkit-backdrop-filter:blur(18px) saturate(1.3);
+  }
+  .nav-inner{height:68px;display:flex;align-items:center;gap:26px}
+  .brand{display:flex;align-items:center;gap:11px;text-decoration:none;flex:none}
+  .brand-mark{
+    width:37px;height:37px;border-radius:11px;display:grid;place-items:center;font-size:19px;
+    background:linear-gradient(140deg,#5eead4,#818cf8 90%);
+    box-shadow:0 10px 26px -12px rgba(94,234,212,.9),0 0 0 1px rgba(255,255,255,.16) inset;
+    color:#06131a;
+  }
+  .brand-name{font-size:14.5px;font-weight:700;letter-spacing:-.015em;line-height:1.15}
+  .brand-sub{font-size:9.5px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;color:var(--dim);line-height:1.2}
+  .nav-links{display:flex;align-items:center;gap:2px;margin-left:auto}
+  .nav-links a{padding:8px 12px;border-radius:9px;font-size:13px;color:var(--muted);text-decoration:none;transition:.18s}
+  .nav-links a:hover{color:var(--text);background:rgba(255,255,255,.045)}
+  .nav-right{display:flex;align-items:center;gap:10px}
+  .privacy-pill{
+    display:inline-flex;align-items:center;gap:7px;padding:6px 11px;border-radius:999px;
+    border:1px solid var(--line);background:rgba(255,255,255,.025);
+    font-size:11px;color:var(--muted);white-space:nowrap;
+  }
+  .nav .btn{padding:9px 14px;font-size:12.5px}
+
+  /* ---------- Hero ---------- */
+  .hero{padding:76px 0 44px;position:relative}
+  .hero-grid{display:grid;grid-template-columns:1.03fr .97fr;gap:56px;align-items:center}
+  .hero h1{
+    margin:18px 0 20px;
+    font-size:clamp(2.5rem,4.7vw,4.15rem);
+    line-height:1.015;letter-spacing:-.045em;font-weight:750;
+  }
+  .lede{font-size:16px;line-height:1.66;color:var(--muted);max-width:57ch}
+  .hero-cta{display:flex;gap:11px;flex-wrap:wrap;margin-top:28px}
+  .hero-meta{display:flex;gap:20px;flex-wrap:wrap;margin-top:27px;font-size:12px;color:var(--muted)}
+  .hero-meta span{display:flex;align-items:center;gap:7px}
+  .hero-meta svg{color:var(--mint);flex:none}
+  .hero-note{margin-top:16px;font-size:11px;color:var(--dim)}
+
+  .hero-art{position:relative;perspective:1400px}
+  .art-card{
+    border-radius:22px;overflow:hidden;
+    border:1px solid var(--line-strong);
+    background:linear-gradient(165deg,rgba(23,32,50,.96),rgba(8,13,22,.99));
+    box-shadow:0 60px 120px -55px #000,0 0 0 1px rgba(255,255,255,.025) inset;
+    transform:rotateY(-1.5deg) rotateX(.8deg);
+  }
+  .art-chrome{display:flex;align-items:center;gap:10px;padding:10px 13px;border-bottom:1px solid var(--line);background:rgba(255,255,255,.025)}
+  .dots{display:flex;gap:6px;flex:none}
+  .dots i{width:8px;height:8px;border-radius:50%;background:#334155;display:block}
+  .dots i:nth-child(1){background:#f87171}
+  .dots i:nth-child(2){background:#fbbf24}
+  .dots i:nth-child(3){background:#34d399}
+  .url-pill{
+    flex:1;display:flex;align-items:center;justify-content:center;gap:6px;
+    height:22px;border-radius:6px;background:rgba(255,255,255,.04);
+    border:1px solid rgba(255,255,255,.05);
+    font-size:9.5px;color:var(--dim);font-family:var(--mono);letter-spacing:.02em;
+  }
+  .live-pill{display:inline-flex;align-items:center;gap:5px;font-size:8.5px;font-weight:800;letter-spacing:.13em;color:#fecdd3;flex:none}
+  .live-pill i{width:5px;height:5px;border-radius:50%;background:#fb7185;box-shadow:0 0 9px #fb7185;animation:blink 1.9s ease-in-out infinite}
+  .art-body{position:relative;background:#070c14}
+  .art-body svg{width:100%;height:auto}
+  .art-foot{display:flex;align-items:center;gap:7px;padding:9px 12px;border-top:1px solid var(--line);background:rgba(255,255,255,.02)}
+  .meet-btn{
+    width:27px;height:27px;border-radius:50%;display:grid;place-items:center;
+    background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.05);
+    font-size:10.5px;color:#cbd5e1;
+  }
+  .meet-btn.hang{background:#ea4335;color:#fff;margin-left:auto}
+  .art-foot .cam-pill{
+    margin-left:6px;font-size:8.5px;font-weight:700;letter-spacing:.06em;
+    padding:4px 7px;border-radius:5px;color:#5eead4;background:rgba(94,234,212,.09);
+    border:1px solid rgba(94,234,212,.2);
+  }
+  .float-chip{
+    position:absolute;display:flex;align-items:center;gap:7px;
+    padding:7px 11px;border-radius:10px;
+    background:rgba(9,15,25,.92);border:1px solid var(--line-strong);
+    box-shadow:0 20px 40px -18px #000;backdrop-filter:blur(10px);
+    font-size:10.5px;font-weight:650;letter-spacing:.01em;color:#dbe6f5;z-index:2;
+  }
+  .float-chip .mini{font-family:var(--mono);font-size:9px;color:var(--mint)}
+  .float-chip.one{top:66px;right:-16px;transform:rotate(2.4deg)}
+  .float-chip.two{bottom:74px;left:-18px;transform:rotate(-2deg)}
+  .float-chip .ico{
+    width:18px;height:18px;border-radius:6px;display:grid;place-items:center;font-size:10px;
+    background:rgba(94,234,212,.14);color:var(--mint);flex:none;
+  }
+  .float-chip.amber .ico{background:rgba(251,191,36,.13);color:var(--amber)}
+  @keyframes blink{0%,100%{opacity:1}50%{opacity:.35}}
+
+  /* ---------- Sections ---------- */
+  .section{padding:88px 0;position:relative;scroll-margin-top:88px}
+  .section-head{max-width:780px;margin-bottom:34px}
+  .section-head h2{font-size:clamp(1.8rem,3.2vw,2.7rem);line-height:1.1;letter-spacing:-.04em;font-weight:720;margin:13px 0 13px}
+  .section-head p{font-size:14.5px;line-height:1.66;color:var(--muted);max-width:70ch}
+  .section-head.split{max-width:none;display:flex;justify-content:space-between;align-items:flex-end;gap:32px}
+  .section-head.split .section-head-copy{max-width:720px}
+  .section-head.split .head-extra{flex:none;padding-bottom:4px}
+  .rule{height:1px;background:linear-gradient(90deg,transparent,var(--line),transparent)}
+  .band{border-top:1px solid var(--line);border-bottom:1px solid var(--line);background:rgba(255,255,255,.012)}
+
+  /* ---------- Demo ---------- */
+  .demo-section{padding-top:74px}
+  .demo-source-pills{display:flex;gap:7px;flex-wrap:wrap;padding-bottom:6px}
+  .source-pill{
+    display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border-radius:999px;
+    border:1px solid var(--line);background:rgba(255,255,255,.025);
+    font-size:10.5px;color:var(--muted);white-space:nowrap;
+  }
+  .source-pill b{color:#dbe6f5;font-weight:650}
+  .demo-grid{display:grid;grid-template-columns:minmax(0,1fr) 336px;gap:16px;align-items:start}
+  .panel{
+    border:1px solid var(--line);border-radius:var(--radius);
+    background:linear-gradient(168deg,rgba(20,29,45,.76),rgba(9,14,23,.9));
+    box-shadow:var(--shadow);overflow:hidden;
+  }
+  .window-bar{display:flex;align-items:center;gap:12px;padding:10px 14px;border-bottom:1px solid var(--line);background:rgba(255,255,255,.025)}
+  .window-bar .dots i{width:9px;height:9px}
+  .window-title{font-size:11.5px;font-weight:650;color:#cbd5e1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .window-title span{font-weight:500;color:var(--dim)}
+  .window-meta{margin-left:auto;display:flex;align-items:center;gap:8px;font-size:10px;color:var(--dim);font-family:var(--mono);white-space:nowrap}
+  .window-meta .sep{opacity:.45}
+  .clean-pill{
+    display:inline-flex;align-items:center;gap:4px;
+    padding:3px 7px;border-radius:5px;font-size:8.5px;font-weight:750;letter-spacing:.08em;
+    color:#a7f3e4;background:rgba(94,234,212,.08);border:1px solid rgba(94,234,212,.2);
+  }
+  .stage{position:relative;background:#04070c;overflow:hidden;isolation:isolate}
+  #display{display:block;width:100%;height:auto;background:#04070c}
+  .stage::after{
+    content:"";position:absolute;inset:0;pointer-events:none;z-index:1;
+    box-shadow:inset 0 0 0 1px rgba(255,255,255,.025),inset 0 0 90px rgba(0,0,0,.25);
+  }
+  .stage.is-invisible::before{
+    content:"";position:absolute;inset:0;pointer-events:none;z-index:2;
+    box-shadow:inset 0 0 0 1px rgba(94,234,212,.25),inset 0 0 70px rgba(94,234,212,.09);
+  }
+  .stage-hud{
+    position:absolute;top:11px;left:11px;right:11px;z-index:3;
+    display:flex;gap:6px;flex-wrap:wrap;align-items:flex-start;pointer-events:none;
+  }
+  .stage-hud[hidden]{display:none}
+  .chip{
+    display:inline-flex;align-items:center;gap:6px;padding:5px 9px;border-radius:999px;
+    background:rgba(5,9,15,.72);border:1px solid rgba(255,255,255,.13);
+    font-size:9.5px;font-weight:700;letter-spacing:.055em;color:#d7e0ee;
+    backdrop-filter:blur(8px);white-space:nowrap;transition:color .2s,border-color .2s,background .2s;
+  }
+  .chip .led{width:5px;height:5px;border-radius:50%;background:currentColor;box-shadow:0 0 7px currentColor;flex:none}
+  .chip-live{color:#fecdd3;border-color:rgba(251,113,133,.38)}
+  .chip-invisible{color:#5eead4;border-color:rgba(94,234,212,.48);background:rgba(5,20,18,.78)}
+  .chip-warn{color:#fcd34d;border-color:rgba(251,191,36,.42)}
+  .chip-ok{color:#a7f3e4;border-color:rgba(94,234,212,.25)}
+  .chip-idle{color:#94a4bb}
+  .chip-fps{margin-left:auto;color:#94a4bb;font-family:var(--mono);font-weight:500;letter-spacing:.02em}
+  .stage-banner{
+    position:absolute;left:50%;bottom:15px;transform:translate(-50%,0);z-index:5;
+    max-width:min(90%,620px);padding:8px 14px;border-radius:10px;text-align:center;
+    background:rgba(6,11,19,.92);border:1px solid rgba(255,255,255,.14);
+    font-size:11.5px;font-weight:600;line-height:1.45;color:#dbe6f5;
+    box-shadow:0 18px 44px -20px #000;backdrop-filter:blur(12px);
+    transition:opacity .25s ease, transform .25s ease;
+  }
+  .stage-banner.hidden{opacity:0;transform:translate(-50%,10px);pointer-events:none}
+  .stage-banner.success{border-color:rgba(94,234,212,.42);color:#c3fbef;background:rgba(4,22,19,.92)}
+  .stage-banner.warn{border-color:rgba(251,191,36,.4);color:#fde68a}
+  .stage-banner.danger{border-color:rgba(251,113,133,.45);color:#fecdd3}
+  .stage-corner{
+    position:absolute;right:12px;bottom:12px;z-index:2;pointer-events:none;
+    font-size:9px;font-weight:650;letter-spacing:.1em;text-transform:uppercase;color:rgba(203,213,225,.6);
+    display:flex;align-items:center;gap:6px;
+  }
+  .stage-corner kbd{opacity:.85;font-size:9px}
+  .stage.flash::before{
+    content:"";position:absolute;inset:0;z-index:6;pointer-events:none;
+    background:#fff;animation:flash .55s ease-out forwards;
+  }
+  @keyframes flash{0%{opacity:.5}100%{opacity:0}}
+
+  .stage-start{
+    position:absolute;inset:0;z-index:7;display:grid;place-items:center;padding:16px;
+    background:radial-gradient(78% 78% at 50% 42%,rgba(6,10,16,.3),rgba(3,6,11,.88));
+    backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);
+    transition:opacity .35s ease;
+  }
+  .stage-start.hidden{opacity:0;pointer-events:none}
+  .start-card{
+    width:min(408px,100%);padding:22px;border-radius:17px;text-align:center;
+    background:linear-gradient(172deg,rgba(22,31,48,.97),rgba(8,13,22,.99));
+    border:1px solid var(--line-strong);
+    box-shadow:0 44px 90px -42px #000;
+  }
+  .start-icon{
+    width:50px;height:50px;margin:0 auto 11px;border-radius:15px;display:grid;place-items:center;
+    font-size:24px;line-height:1;
+    background:linear-gradient(140deg,rgba(94,234,212,.2),rgba(129,140,248,.22));
+    border:1px solid rgba(94,234,212,.3);
+    box-shadow:0 12px 30px -16px rgba(94,234,212,.7);
+  }
+  .start-icon.warn{background:rgba(251,191,36,.1);border-color:rgba(251,191,36,.35);box-shadow:none}
+  .start-card h3{font-size:17px;letter-spacing:-.02em;margin-bottom:6px}
+  .start-card > p{font-size:11.5px;line-height:1.6;color:var(--muted);margin-bottom:14px}
+  .start-actions{display:grid;gap:7px}
+  .start-actions[hidden]{display:none}
+  .boot{
+    display:grid;gap:7px;text-align:left;margin-bottom:13px;padding:10px 12px;
+    border:1px solid var(--line);border-radius:10px;background:rgba(255,255,255,.022);
+  }
+  .boot[hidden]{display:none}
+  .boot-row{display:flex;align-items:center;gap:8px;font-size:10.5px;color:var(--dim);line-height:1.4}
+  .boot-dot{width:6px;height:6px;border-radius:50%;background:#334155;flex:none;transition:.2s}
+  .boot-row[data-state="active"]{color:#fde68a}
+  .boot-row[data-state="active"] .boot-dot{background:var(--amber);animation:pulse 1.1s ease-in-out infinite}
+  .boot-row[data-state="done"]{color:#a7f3e4}
+  .boot-row[data-state="done"] .boot-dot{background:var(--mint);box-shadow:0 0 8px rgba(94,234,212,.8)}
+  .boot-row[data-state="error"]{color:#fecdd3}
+  .boot-row[data-state="error"] .boot-dot{background:var(--rose)}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+  .start-note{font-size:9.5px;color:var(--dim);margin-top:10px;line-height:1.5}
+  .start-note[hidden]{display:none}
+
+  .stage-footer{
+    display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;
+    padding:9px 11px;border-top:1px solid var(--line);background:rgba(255,255,255,.022);
+  }
+  .viewtabs{display:flex;gap:2px;padding:3px;border-radius:9px;border:1px solid var(--line);background:rgba(0,0,0,.24);flex-wrap:wrap}
+  .viewtab{
+    border:0;background:transparent;color:var(--muted);cursor:pointer;
+    font-size:10.5px;font-weight:600;padding:5px 9px;border-radius:6px;transition:.16s;
+  }
+  .viewtab:hover{color:var(--text)}
+  .viewtab[aria-selected="true"]{background:rgba(255,255,255,.09);color:#fff;box-shadow:0 1px 0 rgba(255,255,255,.05) inset}
+  .stage-tools{display:flex;gap:5px}
+  .tool{
+    display:inline-flex;align-items:center;gap:5px;border:1px solid var(--line);background:rgba(255,255,255,.025);
+    color:var(--muted);border-radius:7px;padding:5px 8px;font-size:9.5px;font-weight:650;cursor:pointer;transition:.16s;
+  }
+  .tool:hover{color:var(--text);background:rgba(255,255,255,.05)}
+  .tool[aria-pressed="true"]{color:#a7f3e4;border-color:rgba(94,234,212,.25);background:rgba(94,234,212,.07)}
+  .stage.triptych .stage-corner{display:none}
+  .stage:fullscreen{display:flex;align-items:center;justify-content:center;width:100vw;height:100vh;background:#000}
+  .stage:fullscreen #display{width:100%;height:100%;object-fit:contain}
+  .stage:fullscreen .stage-start{padding:24px}
+  .stage:fullscreen .stage-hud{max-width:1200px;left:50%;transform:translateX(-50%);right:auto;width:calc(100% - 48px)}
+
+  /* Control panel */
+  .controls{padding:17px;display:flex;flex-direction:column;gap:13px}
+  .ctl-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+  .ctl-head h3{font-size:14px;letter-spacing:-.015em;margin-top:2px}
+  .src-badge{
+    display:inline-flex;align-items:center;gap:5px;padding:5px 8px;border-radius:999px;
+    border:1px solid var(--line);background:rgba(255,255,255,.03);
+    font-size:9px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);white-space:nowrap;
+  }
+  .src-badge .dot{width:5px;height:5px;background:#64748b;box-shadow:none}
+  .src-badge.live{color:#a7f3e4;border-color:rgba(94,234,212,.3);background:rgba(94,234,212,.07)}
+  .src-badge.live .dot{background:var(--mint);box-shadow:0 0 7px var(--mint)}
+  .step-card{
+    border:1px solid var(--line);border-radius:13px;padding:12px;
+    background:rgba(255,255,255,.021);
+  }
+  .step-top{display:flex;gap:10px;align-items:flex-start;margin-bottom:9px}
+  .step-n{
+    width:21px;height:21px;flex:none;border-radius:6px;display:grid;place-items:center;
+    font-size:10px;font-weight:750;color:var(--mint);
+    background:rgba(94,234,212,.09);border:1px solid rgba(94,234,212,.22);
+  }
+  .step-title{font-size:12.5px;font-weight:650;letter-spacing:-.01em;margin:1px 0 2px}
+  .step-desc{font-size:10.5px;line-height:1.5;color:var(--muted)}
+  .step-card .btn{font-size:11.5px;padding:8px 10px;border-radius:9px}
+  .step-card .btn kbd{margin-left:auto;font-size:9px;padding:2px 5px}
+  .step-card .btn.scanning{opacity:.8;cursor:progress}
+  .linkbtn{
+    display:block;width:100%;margin-top:7px;padding:0;border:0;background:none;
+    color:var(--dim);font-size:10px;cursor:pointer;text-align:center;
+    text-decoration:underline;text-underline-offset:3px;text-decoration-color:rgba(148,163,184,.3);
+  }
+  .linkbtn:hover{color:var(--muted)}
+  .slider-card{border:1px solid var(--line);border-radius:13px;padding:11px 12px;background:rgba(255,255,255,.021)}
+  .slider-top{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:10.5px;color:var(--muted);margin-bottom:7px}
+  .slider-top output{font-family:var(--mono);font-size:10.5px;color:var(--mint)}
+  input[type="range"]{
+    -webkit-appearance:none;appearance:none;width:100%;height:4px;border-radius:99px;outline:none;
+    background:linear-gradient(90deg,rgba(94,234,212,.85),rgba(129,140,248,.85));cursor:pointer;
+  }
+  input[type="range"]::-webkit-slider-thumb{
+    -webkit-appearance:none;width:14px;height:14px;border-radius:50%;
+    background:#eafffb;border:2px solid #071018;box-shadow:0 0 0 3px rgba(94,234,212,.22);cursor:grab;
+  }
+  input[type="range"]::-moz-range-thumb{
+    width:14px;height:14px;border-radius:50%;background:#eafffb;border:2px solid #071018;
+    box-shadow:0 0 0 3px rgba(94,234,212,.22);cursor:grab;
+  }
+  .range-labels{display:flex;justify-content:space-between;margin-top:5px;font-size:8px;letter-spacing:.08em;text-transform:uppercase;color:var(--dim)}
+  .keyhints{display:flex;flex-wrap:wrap;gap:5px;font-size:9.5px;color:var(--dim);margin-top:1px}
+  .keyhints span{display:inline-flex;align-items:center;gap:4px;padding:3px 6px;border-radius:6px;border:1px solid var(--line);background:rgba(255,255,255,.02)}
+  .keyhints kbd{font-size:8.5px;padding:2px 4px}
+  .ctl-note{font-size:9.5px;line-height:1.5;color:var(--dim);border-top:1px solid var(--line);padding-top:10px}
+
+  /* ---------- Meet mock ---------- */
+  .meet-grid-wrap{display:grid;grid-template-columns:.92fr 1.08fr;gap:46px;align-items:center}
+  .meet-copy h2{font-size:clamp(1.8rem,3.2vw,2.7rem);line-height:1.1;letter-spacing:-.04em;font-weight:720;margin:13px 0 14px}
+  .meet-copy > p{font-size:14px;line-height:1.68;color:var(--muted);margin-bottom:20px}
+  .mini-steps{display:grid;gap:8px;margin:0 0 16px;padding:0;list-style:none}
+  .mini-steps li{display:flex;gap:10px;align-items:flex-start;font-size:11.5px;color:#c3cedf;line-height:1.45}
+  .mini-steps li > span{
+    width:18px;height:18px;flex:none;border-radius:50%;display:grid;place-items:center;
+    font-size:9px;font-weight:750;color:#5eead4;background:rgba(94,234,212,.08);border:1px solid rgba(94,234,212,.2);margin-top:1px;
+  }
+  .mini-steps code{font-family:var(--mono);font-size:10.5px;padding:1px 5px;border-radius:4px;background:rgba(255,255,255,.05);color:#c7f9ee}
+  .meet-note{
+    display:inline-flex;align-items:center;gap:7px;padding:7px 11px;border-radius:8px;
+    border:1px solid rgba(94,234,212,.18);background:rgba(94,234,212,.05);
+    font-size:10.5px;color:#a7f3e4;
+  }
+  .meet-window{
+    border-radius:15px;overflow:hidden;border:1px solid rgba(255,255,255,.09);
+    background:#202124;box-shadow:0 45px 90px -45px #000;
+  }
+  .meet-top{display:flex;align-items:center;justify-content:space-between;padding:9px 13px;background:#202124;border-bottom:1px solid rgba(255,255,255,.07)}
+  .meet-logo{display:flex;align-items:center;gap:7px;font-size:11px;font-weight:650;color:#e8eaed;letter-spacing:.01em}
+  .meet-logo .m{width:17px;height:13px;border:2px solid #8ab4f8;border-radius:2px;position:relative;display:inline-block}
+  .meet-logo .m::after{content:"";position:absolute;right:-5px;top:2px;border-left:5px solid #8ab4f8;border-top:3px solid transparent;border-bottom:3px solid transparent}
+  .meet-time{font-size:10px;color:#9aa0a6;font-family:var(--mono)}
+  .meet-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:8px;background:#202124}
+  .meet-tile{
+    position:relative;border-radius:9px;overflow:hidden;aspect-ratio:16/9;
+    background:#3c4043;border:1px solid rgba(255,255,255,.06);
+  }
+  .meet-tile.you{grid-column:1 / -1;aspect-ratio:16/8.4;border-color:rgba(94,234,212,.3);transition:border-color .3s,box-shadow .3s}
+  .meet-tile.you.is-invisible{border-color:rgba(94,234,212,.6);box-shadow:0 0 0 1px rgba(94,234,212,.22) inset,0 0 30px -8px rgba(94,234,212,.35)}
+  #meetCanvas{display:block;width:100%;height:100%;object-fit:cover}
+  .tile-label{
+    position:absolute;left:7px;bottom:6px;z-index:2;
+    padding:2px 6px;border-radius:4px;background:rgba(0,0,0,.55);
+    font-size:8.5px;font-weight:600;color:#e8eaed;letter-spacing:.01em;
+  }
+  .tile-badge{
+    position:absolute;right:7px;top:6px;z-index:2;
+    padding:3px 7px;border-radius:999px;background:rgba(4,22,19,.86);
+    border:1px solid rgba(94,234,212,.4);color:#a7f3e4;
+    font-size:8px;font-weight:750;letter-spacing:.06em;
+    transition:opacity .25s, transform .25s;
+  }
+  .tile-badge[hidden]{display:block;opacity:0;transform:translateY(-3px);pointer-events:none}
+  .meet-tile.avatar{display:grid;place-items:center}
+  .meet-tile.a1{background:radial-gradient(circle at 30% 25%,#4b3a63,#241b32)}
+  .meet-tile.a2{background:radial-gradient(circle at 70% 30%,#1e4a52,#101f2a)}
+  .meet-tile.a3{background:radial-gradient(circle at 40% 70%,#4b3b2d,#251c17)}
+  .initials{
+    width:30px;height:30px;border-radius:50%;display:grid;place-items:center;
+    font-size:10px;font-weight:700;color:#f1f3f4;letter-spacing:.02em;
+    background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.16);
+  }
+  .meet-bar{display:flex;align-items:center;justify-content:center;gap:7px;padding:7px 10px;background:#202124;border-top:1px solid rgba(255,255,255,.05)}
+  .mbtn{
+    width:25px;height:25px;border-radius:50%;display:grid;place-items:center;
+    background:#3c4043;border:1px solid rgba(255,255,255,.05);font-size:9px;color:#e8eaed;
+  }
+  .mbtn.leave{background:#ea4335;color:#fff;margin-left:6px}
+
+  /* ---------- Pipeline ---------- */
+  .flow{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin-top:8px}
+  .flow-node{
+    position:relative;border:1px solid var(--line);border-radius:14px;padding:15px;
+    background:linear-gradient(165deg,rgba(21,30,47,.7),rgba(10,16,27,.86));
+    transition:border-color .2s,transform .2s;
+  }
+  .flow-node:hover{border-color:var(--line-strong);transform:translateY(-2px)}
+  .flow-node:not(:last-child)::after{
+    content:"→";position:absolute;right:-11px;top:50%;transform:translateY(-50%);
+    color:#475569;font-size:13px;z-index:2;
+  }
+  .flow-ico{
+    width:28px;height:28px;border-radius:8px;display:grid;place-items:center;
+    background:rgba(94,234,212,.07);border:1px solid rgba(94,234,212,.16);
+    font-size:12px;color:#a7f3e4;margin-bottom:11px;
+  }
+  .flow-num{font-family:var(--mono);font-size:8.5px;letter-spacing:.12em;color:var(--dim)}
+  .flow-node h3{font-size:12.5px;font-weight:650;letter-spacing:-.01em;margin:5px 0 4px}
+  .flow-node p{font-size:10.5px;line-height:1.5;color:var(--muted)}
+  .pipeline-detail{display:grid;grid-template-columns:1.16fr .84fr;gap:14px;margin-top:14px}
+  .detail-card{
+    border:1px solid var(--line);border-radius:16px;padding:19px;
+    background:linear-gradient(165deg,rgba(20,29,45,.62),rgba(9,14,23,.84));
+  }
+  .detail-card h3{font-size:12px;font-weight:650;letter-spacing:-.01em;margin-bottom:4px}
+  .detail-card > p{font-size:11px;color:var(--muted);line-height:1.55}
+  .formula{
+    margin:13px 0 11px;padding:12px 14px;border-radius:9px;
+    background:rgba(94,234,212,.045);border:1px solid rgba(94,234,212,.14);
+    font-family:var(--mono);font-size:11.5px;line-height:1.85;color:#c7f9ee;overflow-x:auto;white-space:nowrap;
+  }
+  .formula em{font-style:normal;color:#7dd3fc}
+  .formula .dim{color:var(--dim)}
+  .sm{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-top:13px}
+  .sm-node{padding:6px 9px;border-radius:7px;font-size:9px;font-weight:750;letter-spacing:.06em;border:1px solid;white-space:nowrap}
+  .sm-node.visible{color:#fda4af;border-color:rgba(251,113,133,.35);background:rgba(251,113,133,.07)}
+  .sm-node.invisible{color:#5eead4;border-color:rgba(94,234,212,.38);background:rgba(94,234,212,.07)}
+  .sm-node.blocked{color:#fcd34d;border-color:rgba(251,191,36,.35);background:rgba(251,191,36,.06)}
+  .sm-arrow{display:flex;flex-direction:column;align-items:center;gap:1px;color:#475569;font-size:11px;line-height:1}
+  .sm-arrow small{font-size:7.5px;color:var(--dim);white-space:nowrap;letter-spacing:.02em}
+  .fact-list{display:grid;gap:9px;margin:13px 0 0;padding:0;list-style:none}
+  .fact-list li{display:flex;gap:8px;align-items:flex-start;font-size:10.5px;line-height:1.5;color:#b9c6d8}
+  .fact-list .tick{color:var(--mint);flex:none;font-size:10px;margin-top:1px}
+  .fact-list b{color:#e8effa;font-weight:600}
+
+  /* ---------- Stats ---------- */
+  .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+  .stat{
+    padding:19px 18px;border:1px solid var(--line);border-radius:15px;
+    background:linear-gradient(165deg,rgba(20,29,45,.62),rgba(9,14,23,.8));
+  }
+  .stat b{
+    display:block;font-size:29px;line-height:1;letter-spacing:-.045em;font-weight:720;
+    background:linear-gradient(135deg,#e6fffb 10%,#7dd3fc 70%,#a78bfa 110%);
+    -webkit-background-clip:text;background-clip:text;color:transparent;
+  }
+  .stat span{display:block;margin-top:7px;font-size:10.5px;line-height:1.45;color:var(--muted)}
+  .stat em{display:block;margin-top:3px;font-style:normal;font-size:8.5px;letter-spacing:.07em;text-transform:uppercase;color:var(--dim)}
+
+  /* ---------- Controls table ---------- */
+  .keys{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .keyrow{
+    display:grid;grid-template-columns:52px 1fr;gap:11px;align-items:start;
+    padding:11px 13px;border:1px solid var(--line);border-radius:11px;background:rgba(255,255,255,.021);
+  }
+  .keyrow .keyset{display:flex;gap:3px;flex-wrap:wrap}
+  .keyrow b{display:block;font-size:11.5px;font-weight:650;margin-bottom:1px}
+  .keyrow p{font-size:10px;line-height:1.45;color:var(--muted)}
+  .keyrow.sim-only{opacity:.92}
+
+  /* ---------- Setup ---------- */
+  .setup-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+  .setup-card{
+    border:1px solid var(--line);border-radius:15px;padding:18px;
+    background:linear-gradient(165deg,rgba(20,29,45,.62),rgba(9,14,23,.82));
+  }
+  .setup-top{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
+  .setup-top span:first-child{font-family:var(--mono);font-size:9px;letter-spacing:.13em;color:var(--dim)}
+  .setup-badge{
+    font-size:8px;font-weight:750;letter-spacing:.08em;text-transform:uppercase;
+    padding:3px 6px;border-radius:4px;color:#a7f3e4;background:rgba(94,234,212,.07);border:1px solid rgba(94,234,212,.16);
+  }
+  .setup-card h3{font-size:13px;letter-spacing:-.01em;margin-bottom:6px}
+  .setup-card p{font-size:10.5px;line-height:1.6;color:var(--muted);margin-bottom:12px}
+  .cmd{
+    display:flex;align-items:center;gap:8px;justify-content:space-between;
+    padding:9px 10px;border-radius:8px;border:1px solid var(--line);background:#060a11;
+    font-family:var(--mono);font-size:9.5px;color:#a7f3e4;overflow-x:auto;white-space:nowrap;
+  }
+  .copy{
+    flex:none;border:1px solid rgba(255,255,255,.1);background:rgba(255,255,255,.05);
+    border-radius:5px;padding:3px 6px;font-size:8.5px;color:var(--muted);cursor:pointer;transition:.16s;
+  }
+  .copy:hover{color:#fff;background:rgba(255,255,255,.1)}
+  .req{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-top:13px;font-size:10px;color:var(--muted)}
+  .req .tag{padding:4px 8px;border-radius:6px;border:1px solid var(--line);background:rgba(255,255,255,.025)}
+  .req .tag b{color:#dbe6f5;font-weight:600}
+
+  /* ---------- Limits ---------- */
+  .limits{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  .limit-card{border:1px solid var(--line);border-radius:15px;padding:19px;background:rgba(255,255,255,.021)}
+  .limit-card h3{font-size:12.5px;margin-bottom:10px;display:flex;align-items:center;gap:7px}
+  .limit-card.amber h3 .hico{color:var(--amber)}
+  .limit-card .hico{font-size:11px}
+  .limit-list{display:grid;gap:8px;margin:0;padding:0;list-style:none}
+  .limit-list li{font-size:10.5px;line-height:1.55;color:var(--muted);padding-left:14px;position:relative}
+  .limit-list li::before{content:"";position:absolute;left:0;top:7px;width:4px;height:4px;border-radius:50%;background:#475569}
+  .limit-list b{color:#dbe6f5;font-weight:600}
+
+  /* ---------- Footer ---------- */
+  footer{border-top:1px solid var(--line);padding:30px 0 44px;background:rgba(0,0,0,.18)}
+  .footer-inner{display:flex;align-items:center;justify-content:space-between;gap:22px;flex-wrap:wrap}
+  .footer-brand{display:flex;align-items:center;gap:10px}
+  .footer-brand .brand-mark{width:30px;height:30px;border-radius:9px;font-size:15px}
+  .footer-brand b{display:block;font-size:12px;letter-spacing:-.01em}
+  .footer-brand span{display:block;font-size:9.5px;color:var(--dim)}
+  .tech{display:flex;gap:5px;flex-wrap:wrap}
+  .tech span{font-size:9px;padding:4px 7px;border-radius:5px;border:1px solid var(--line);color:var(--muted);background:rgba(255,255,255,.02)}
+  .footer-note{width:100%;margin-top:18px;padding-top:16px;border-top:1px solid var(--line);font-size:9.5px;line-height:1.6;color:var(--dim)}
+
+  /* ---------- Toast ---------- */
+  #toast{
+    position:fixed;left:50%;bottom:26px;z-index:100;
+    transform:translate(-50%,14px);opacity:0;pointer-events:none;
+    max-width:min(88vw,520px);padding:10px 15px;border-radius:10px;
+    background:#0c1522;border:1px solid var(--line-strong);
+    font-size:11.5px;font-weight:550;line-height:1.5;color:#dbe6f5;text-align:center;
+    box-shadow:0 24px 60px -22px #000;transition:opacity .24s,transform .24s;
+  }
+  #toast.show{opacity:1;transform:translate(-50%,0)}
+
+  /* ---------- Responsive ---------- */
+  @media (max-width:1080px){
+    .hero-grid{grid-template-columns:1fr;gap:44px}
+    .hero-art{max-width:620px}
+    .demo-grid{grid-template-columns:1fr}
+    .controls{display:grid;grid-template-columns:1fr 1fr;gap:11px}
+    .ctl-head,.ctl-note,.keyhints,.slider-card{grid-column:1 / -1}
+    .meet-grid-wrap{grid-template-columns:1fr;gap:32px}
+    .flow{grid-template-columns:repeat(3,1fr)}
+    .flow-node:nth-child(3)::after{display:none}
+    .pipeline-detail{grid-template-columns:1fr}
+  }
+  @media (max-width:900px){
+    .nav-links{display:none}
+    .nav-right{margin-left:auto}
+    .hero{padding:56px 0 34px}
+    .section{padding:68px 0}
+    .stats{grid-template-columns:repeat(2,1fr)}
+    .keys{grid-template-columns:1fr}
+    .setup-grid{grid-template-columns:1fr}
+    .limits{grid-template-columns:1fr}
+    .section-head.split{display:block}
+  }
+  @media (max-width:640px){
+    .wrap{width:calc(100% - 28px)}
+    .privacy-pill{display:none}
+    .nav .btn{padding:8px 11px;font-size:11.5px}
+    .brand-sub{display:none}
+    .hero-meta{gap:12px;font-size:11px}
+    .float-chip{display:none}
+    .demo-grid{gap:12px}
+    .controls{display:flex}
+    .window-meta .res-label,.window-meta .sep{display:none}
+    .stage-hud{gap:4px;top:8px;left:8px;right:8px}
+    .chip{font-size:8.5px;padding:4px 7px}
+    .stage-banner{font-size:10px;bottom:10px;padding:7px 10px}
+    .start-card{padding:14px}
+    .start-icon{width:36px;height:36px;font-size:18px;border-radius:11px;margin-bottom:7px}
+    .start-card h3{font-size:14px}
+    .start-card > p,.start-note,.boot{display:none}
+    .start-actions{gap:6px}
+    .start-actions .btn{padding:8px 10px;font-size:11px}
+    .stage-corner{display:none}
+    .flow{grid-template-columns:1fr 1fr}
+    .flow-node:not(:last-child)::after{display:none}
+    .stats{grid-template-columns:1fr 1fr}
+    .stat b{font-size:24px}
+    .viewtabs{gap:0}
+    .viewtab{padding:5px 7px;font-size:9.5px}
+    .stage-tools .tool span{display:none}
+    .keyrow{grid-template-columns:46px 1fr}
+    .meet-grid{gap:4px;padding:5px}
+    .meet-tile.you{aspect-ratio:16/9}
+  }
+  @media (prefers-reduced-motion:reduce){
+    *,*::before,*::after{animation-duration:.001s !important;animation-iteration-count:1 !important;transition-duration:.001s !important;scroll-behavior:auto !important}
+  }
+</style>
+</head>
+<body>
+
+<header class="nav">
+  <div class="wrap nav-inner">
+    <a class="brand" href="#top" aria-label="GestureInvisibility home">
+      <span class="brand-mark" aria-hidden="true">✌</span>
+      <span>
+        <span class="brand-name">GestureInvisibility</span>
+        <span class="brand-sub">Privacy on a gesture</span>
+      </span>
+    </a>
+    <nav class="nav-links" aria-label="Sections">
+      <a href="#demo">Live demo</a>
+      <a href="#pipeline">Pipeline</a>
+      <a href="#controls">Controls</a>
+      <a href="#setup">Setup</a>
+    </nav>
+    <div class="nav-right">
+      <span class="privacy-pill"><span class="dot"></span>100% on-device</span>
+      <a class="btn btn-ghost" href="#setup">Run locally</a>
+    </div>
+  </div>
+</header>
+
+<main id="top">
+  <section class="hero">
+    <div class="wrap hero-grid">
+      <div>
+        <span class="eyebrow">Gesture-controlled privacy for video calls</span>
+        <h1>Vanish from Google Meet with a <span class="grad-text">peace sign.</span></h1>
+        <p class="lede">
+          GestureInvisibility is a real-time computer-vision desktop app. Flash ✌️ at your webcam and
+          your entire body is segmented out of the feed — revealing the empty room behind you.
+          No green screen. No cloud. No touching the keyboard.
+        </p>
+        <div class="hero-cta">
+          <a class="btn btn-primary" href="#demo">
+            Try the live demo
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </a>
+          <a class="btn btn-ghost" href="#pipeline">See how it works</a>
+        </div>
+        <div class="hero-meta">
+          <span><svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m5 13 4 4L19 7" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>87 tests passing</span>
+          <span><svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M13 2 4 14h6l-1 8 9-12h-6l1-8Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>~25 ms per frame</span>
+          <span><svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6l7-3Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>100% offline</span>
+        </div>
+        <p class="hero-note">Python 3.11 · OpenCV · MediaPipe Tasks · OBS Virtual Camera</p>
+      </div>
+
+      <div class="hero-art">
+        <div class="float-chip one"><span class="ico">✌</span> Peace sign <span class="mini">0.98</span></div>
+        <div class="float-chip two amber"><span class="ico">✓</span> Background calibrated</div>
+        <div class="art-card">
+          <div class="art-chrome">
+            <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+            <span class="url-pill">meet.google.com/abc-defg-hij</span>
+            <span class="live-pill"><i></i>LIVE</span>
+          </div>
+          <div class="art-body">
+            <svg viewBox="0 0 680 400" role="img" aria-label="A split view of a video call: the person is visible on the left, and on the right the person has vanished, revealing the empty room behind them.">
+              <defs>
+                <linearGradient id="wall" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0" stop-color="#1c2940"/><stop offset="1" stop-color="#111a29"/>
+                </linearGradient>
+                <linearGradient id="floor" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0" stop-color="#101724"/><stop offset="1" stop-color="#090e16"/>
+                </linearGradient>
+                <linearGradient id="desk" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0" stop-color="#3a3340"/><stop offset="1" stop-color="#241f2b"/>
+                </linearGradient>
+                <linearGradient id="personG" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0" stop-color="#96aed2"/><stop offset="1" stop-color="#53688e"/>
+                </linearGradient>
+                <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0" stop-color="#0c2036"/><stop offset="1" stop-color="#16405e"/>
+                </linearGradient>
+                <radialGradient id="moonGlow">
+                  <stop offset="0" stop-color="#cfe8ff" stop-opacity=".85"/><stop offset="1" stop-color="#cfe8ff" stop-opacity="0"/>
+                </radialGradient>
+                <linearGradient id="tintR" x1="0" y1="0" x2="1" y2="0">
+                  <stop offset="0" stop-color="#5eead4" stop-opacity=".09"/><stop offset="1" stop-color="#5eead4" stop-opacity="0"/>
+                </linearGradient>
+                <clipPath id="halfClip"><rect width="340" height="400"/></clipPath>
+                <g id="roomArt">
+                  <rect width="340" height="320" fill="url(#wall)"/>
+                  <rect y="320" width="340" height="80" fill="url(#floor)"/>
+                  <path d="M60 0V320M130 0V320M200 0V320M270 0V320" stroke="#9fb3d1" stroke-opacity=".055"/>
+                  <rect y="312" width="340" height="8" fill="#263248"/>
+                  <g>
+                    <rect x="208" y="38" width="112" height="120" rx="6" fill="#0a1322" stroke="#3b4b66" stroke-width="5"/>
+                    <rect x="214" y="44" width="100" height="108" rx="4" fill="url(#sky)"/>
+                    <circle cx="292" cy="74" r="26" fill="url(#moonGlow)"/>
+                    <circle cx="292" cy="74" r="11" fill="#d8ecff"/>
+                    <g fill="#d8ecff" opacity=".75">
+                      <circle cx="235" cy="86" r="1.3"/><circle cx="258" cy="66" r="1"/><circle cx="242" cy="126" r="1.1"/><circle cx="282" cy="138" r="1"/>
+                    </g>
+                    <path d="M264 44v108M214 98h100" stroke="#3b4b66" stroke-width="4"/>
+                  </g>
+                  <g>
+                    <rect x="24" y="104" width="112" height="9" rx="3" fill="#33415a"/>
+                    <rect x="34" y="74" width="13" height="30" rx="2" fill="#5eead4" opacity=".5"/>
+                    <rect x="50" y="82" width="10" height="22" rx="2" fill="#a78bfa" opacity=".5"/>
+                    <rect x="63" y="70" width="15" height="34" rx="2" fill="#7dd3fc" opacity=".42"/>
+                    <rect x="81" y="86" width="9" height="18" rx="2" fill="#fb7185" opacity=".42"/>
+                    <rect x="95" y="78" width="12" height="26" rx="2" fill="#fbbf24" opacity=".38"/>
+                  </g>
+                  <g>
+                    <rect x="34" y="206" width="98" height="62" rx="5" fill="#0b111c" stroke="#39465d" stroke-width="4"/>
+                    <rect x="41" y="213" width="84" height="48" rx="2" fill="#0e2030"/>
+                    <g fill="#5eead4" opacity=".5">
+                      <rect x="49" y="222" width="30" height="4" rx="2"/><rect x="49" y="231" width="48" height="4" rx="2" opacity=".65"/><rect x="49" y="240" width="38" height="4" rx="2" opacity=".45"/>
+                    </g>
+                    <rect x="76" y="268" width="14" height="14" fill="#2b3648"/>
+                    <rect x="60" y="282" width="46" height="7" rx="3" fill="#33415a"/>
+                  </g>
+                  <g>
+                    <path d="M300 300c-4-26-24-36-32-52 15 4 27 14 34 28z" fill="#2f6b60"/>
+                    <path d="M304 300c6-30 28-42 38-54-17 2-32 16-40 34z" fill="#3c8577"/>
+                    <path d="M300 300c-2-20 2-34 4-46 5 16 6 30 2 46z" fill="#4b9e8c"/>
+                    <path d="M282 300h44l-6 28h-32z" fill="#6b4a3a"/>
+                    <rect x="276" y="296" width="56" height="8" rx="3" fill="#7d5a47"/>
+                  </g>
+                  <rect x="8" y="300" width="324" height="12" rx="3" fill="url(#desk)"/>
+                  <rect x="26" y="312" width="11" height="46" fill="#221d26"/>
+                  <rect x="304" y="312" width="11" height="46" fill="#221d26"/>
+                  <rect x="100" y="218" width="150" height="122" rx="18" fill="#151d2b"/>
+                </g>
+              </defs>
+
+              <use href="#roomArt"/>
+              <g clip-path="url(#halfClip)">
+                <ellipse cx="170" cy="356" rx="86" ry="11" fill="#000" opacity=".22"/>
+                <path d="M100 330c2-42 24-64 70-64s68 22 70 64z" fill="url(#personG)"/>
+                <rect x="156" y="222" width="28" height="48" rx="11" fill="#d9a883"/>
+                <ellipse cx="170" cy="196" rx="33" ry="38" fill="#e8b58f"/>
+                <path d="M137 192c0-25 15-38 33-38s33 13 33 38c0-10-11-16-33-16s-33 6-33 16z" fill="#20232e"/>
+                <circle cx="159" cy="196" r="2.3" fill="#25303f"/>
+                <circle cx="181" cy="196" r="2.3" fill="#25303f"/>
+                <path d="M161 211c4 6 14 6 18 0" stroke="#25303f" stroke-width="2.3" fill="none" stroke-linecap="round"/>
+                <path d="M111 288c-18 13-22 29-17 39" stroke="#43587c" stroke-width="23" fill="none" stroke-linecap="round"/>
+                <path d="M97 324c7 9 14 13 22 13" stroke="#e8b58f" stroke-width="16" fill="none" stroke-linecap="round"/>
+                <path d="M226 292c23 1 36-14 40-32" stroke="#43587c" stroke-width="25" fill="none" stroke-linecap="round"/>
+                <path d="M264 260c-4-15-11-26-16-33" stroke="#e8b58f" stroke-width="17" fill="none" stroke-linecap="round"/>
+                <g fill="#e8b58f">
+                  <ellipse cx="260" cy="222" rx="14" ry="17" transform="rotate(-10 260 222)"/>
+                  <rect x="251" y="171" width="8" height="45" rx="4" transform="rotate(-8 255 193)"/>
+                  <rect x="264" y="166" width="8" height="50" rx="4" transform="rotate(7 268 191)"/>
+                  <rect x="274" y="215" width="8" height="17" rx="4" transform="rotate(30 278 223)"/>
+                  <rect x="281" y="223" width="7" height="14" rx="3.5" transform="rotate(42 284 230)"/>
+                </g>
+                <path d="M232 330c2-36 17-58 46-62" stroke="#5eead4" stroke-opacity=".33" stroke-width="3" fill="none"/>
+              </g>
+
+              <g transform="translate(340,0)">
+                <use href="#roomArt"/>
+                <rect width="340" height="400" fill="url(#tintR)"/>
+                <g clip-path="url(#halfClip)">
+                  <g fill="none" stroke="#5eead4" stroke-opacity=".46" stroke-width="1.8" stroke-dasharray="5 7">
+                    <ellipse cx="170" cy="196" rx="33" ry="38"/>
+                    <path d="M100 330c2-42 24-64 70-64s68 22 70 64"/>
+                    <path d="M111 288c-18 13-22 29-17 39"/>
+                    <path d="M226 292c23 1 36-14 40-32"/>
+                    <path d="M264 260c-4-15-11-26-16-33"/>
+                    <path d="M255 178c-1-12 2-34 4-41M267 174c0-12 2-34 4-41"/>
+                  </g>
+                  <g fill="#5eead4" opacity=".75">
+                    <circle cx="259" cy="132" r="2.6"/><circle cx="271" cy="128" r="2.6"/>
+                  </g>
+                </g>
+              </g>
+
+              <line x1="340" y1="14" x2="340" y2="386" stroke="#94a3b8" stroke-opacity=".22" stroke-dasharray="2 6"/>
+              <circle cx="340" cy="200" r="22" fill="#0a111d" stroke="#5eead4" stroke-opacity=".42"/>
+              <circle cx="340" cy="200" r="16" fill="#5eead4" opacity=".1"/>
+              <text x="340" y="207" text-anchor="middle" font-size="17">✌️</text>
+
+              <g font-family="Inter,Segoe UI,sans-serif" font-size="9.5" font-weight="700" letter-spacing="1.5">
+                <g>
+                  <rect x="16" y="16" width="92" height="23" rx="11.5" fill="#0b1220" fill-opacity=".82" stroke="#94a3b8" stroke-opacity=".18"/>
+                  <circle cx="30" cy="27.5" r="3.2" fill="#f87171"/>
+                  <text x="39" y="31.5" fill="#cbd5e1">VISIBLE</text>
+                </g>
+                <g>
+                  <rect x="572" y="16" width="94" height="23" rx="11.5" fill="#0b1220" fill-opacity=".82" stroke="#5eead4" stroke-opacity=".32"/>
+                  <circle cx="586" cy="27.5" r="3.2" fill="#5eead4"/>
+                  <text x="595" y="31.5" fill="#5eead4">INVISIBLE</text>
+                </g>
+              </g>
+            </svg>
+          </div>
+          <div class="art-foot" aria-hidden="true">
+            <span class="meet-btn">🎙</span>
+            <span class="meet-btn">📷</span>
+            <span class="meet-btn">🖥</span>
+            <span class="meet-btn">✋</span>
+            <span class="cam-pill">OBS VIRTUAL CAMERA</span>
+            <span class="meet-btn hang">📞</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="demo" class="section demo-section band">
+    <div class="wrap">
+      <div class="section-head split">
+        <div class="section-head-copy">
+          <span class="eyebrow">Interactive artifact</span>
+          <h2>Try the effect in your browser</h2>
+          <p>
+            A faithful web recreation of the desktop pipeline: MediaPipe Gesture Recognizer + Selfie Segmenter,
+            the same three-frame activation and 5 + 2 frame release, and the same soft-edge alpha composite.
+            Use your camera for the real thing, or run the zero-permission simulator.
+          </p>
+        </div>
+        <div class="head-extra demo-source-pills">
+          <span class="source-pill"><span class="dot"></span><b>Camera</b> · on-device</span>
+          <span class="source-pill"><span class="dot" style="background:#a78bfa;box-shadow:0 0 10px rgba(167,139,250,.8)"></span><b>Simulator</b> · no permissions</span>
+        </div>
+      </div>
+
+      <div class="demo-grid">
+        <div class="panel stage-panel">
+          <div class="window-bar">
+            <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+            <span class="window-title">GestureInvisibility <span>Output</span></span>
+            <span class="window-meta">
+              <span class="res-label" id="resLabel">960 × 540</span>
+              <span class="sep res-label">•</span>
+              <span id="fpsChipTop">-- FPS</span>
+              <span class="clean-pill" id="cleanPill">HUD ON</span>
+            </span>
+          </div>
+
+          <div class="stage" id="stage">
+            <canvas id="display" width="960" height="540" role="img" aria-label="GestureInvisibility preview: visible"></canvas>
+
+            <div class="stage-hud" id="stageHud">
+              <span class="chip chip-live" id="modeChip"><span class="led"></span>VISIBLE</span>
+              <span class="chip chip-warn" id="bgChip">BG MISSING</span>
+              <span class="chip" id="gestureChip">NO GESTURE</span>
+              <span class="chip chip-fps" id="fpsChip">-- FPS</span>
+            </div>
+
+            <div class="stage-banner hidden" id="banner" role="status" aria-live="polite"></div>
+            <div class="stage-corner"><kbd>P</kbd> or click ✌ to disappear</div>
+
+            <div class="stage-start" id="startOverlay">
+              <div class="start-card">
+                <div class="start-icon" id="startIcon" aria-hidden="true">✌</div>
+                <h3 id="startTitle">Try the effect live</h3>
+                <p id="startText">Allow camera access to run the real MediaPipe pipeline in your browser, or launch the built-in simulator.</p>
+                <div class="boot" id="bootList" hidden>
+                  <div class="boot-row" data-step="camera" data-state="pending"><span class="boot-dot"></span>Camera permission</div>
+                  <div class="boot-row" data-step="gesture" data-state="pending"><span class="boot-dot"></span>Gesture Recognizer model</div>
+                  <div class="boot-row" data-step="segmenter" data-state="pending"><span class="boot-dot"></span>Selfie Segmenter model</div>
+                </div>
+                <div class="start-actions" id="startActions">
+                  <button class="btn btn-primary btn-full" id="startCamera" type="button">Start camera</button>
+                  <button class="btn btn-ghost btn-full" id="startSim" type="button">Run simulator instead</button>
+                </div>
+                <p class="start-note" id="startNote">Video frames never leave this device. Models load from Google's CDN.</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="stage-footer">
+            <div class="viewtabs" role="tablist" aria-label="View mode">
+              <button class="viewtab" type="button" role="tab" data-view="composite" aria-selected="true">Composite</button>
+              <button class="viewtab" type="button" role="tab" data-view="live" aria-selected="false">Live</button>
+              <button class="viewtab" type="button" role="tab" data-view="mask" aria-selected="false">Mask</button>
+              <button class="viewtab" type="button" role="tab" data-view="overlay" aria-selected="false">Overlay</button>
+              <button class="viewtab" type="button" role="tab" data-view="triptych" aria-selected="false">Triptych</button>
+            </div>
+            <div class="stage-tools">
+              <button class="tool" id="hudBtn" type="button" aria-pressed="true" title="Toggle HUD (D)">HUD</button>
+              <button class="tool" id="landmarksBtn" type="button" aria-pressed="true" title="Toggle hand skeleton">Skeleton</button>
+              <button class="tool" id="soundBtn" type="button" aria-pressed="true" title="Toggle chimes" aria-label="Toggle chimes">🔊<span>Chimes</span></button>
+              <button class="tool" id="expandBtn" type="button" title="Fullscreen preview" aria-label="Fullscreen preview">⛶<span>Full</span></button>
+            </div>
+          </div>
+        </div>
+
+        <aside class="panel controls" aria-label="Demo controls">
+          <div class="ctl-head">
+            <div>
+              <span class="eyebrow" style="font-size:9px;letter-spacing:.16em">Control panel</span>
+              <h3>Arm the invisibility</h3>
+            </div>
+            <span class="src-badge" id="srcBadge"><span class="dot"></span>Idle</span>
+          </div>
+
+          <div class="step-card">
+            <div class="step-top">
+              <span class="step-n">1</span>
+              <div>
+                <div class="step-title">Capture the empty room</div>
+                <p class="step-desc">Step out of frame. Auto-wait verifies nobody is visible before it saves the baseline.</p>
+              </div>
+            </div>
+            <button class="btn btn-primary btn-full" id="captureBtn" type="button">📸 Capture empty room <kbd>B</kbd></button>
+            <button class="linkbtn" id="clearBtn" type="button">Reset saved background</button>
+          </div>
+
+          <div class="step-card">
+            <div class="step-top">
+              <span class="step-n">2</span>
+              <div>
+                <div class="step-title">Disappear</div>
+                <p class="step-desc" id="disappearHelp">Raise a clear two-finger peace sign in front of the camera. Lower it to return.</p>
+              </div>
+            </div>
+            <button class="btn btn-peace btn-full" id="simHandBtn" type="button" aria-pressed="false" hidden>✌ Hold peace sign <kbd>P</kbd></button>
+            <button class="btn btn-ghost btn-full" id="manualBtn" type="button" aria-pressed="false">Toggle invisibility <kbd>I</kbd></button>
+            <p class="tiny" style="margin-top:8px">Activation arms after 3 frames. Release needs 5 frames + 2 grace frames, so brief dropouts never flicker.</p>
+          </div>
+
+          <div class="slider-card">
+            <div class="slider-top">
+              <label for="threshold">Segmentation threshold</label>
+              <output id="thresholdOut" for="threshold">0.50</output>
+            </div>
+            <input id="threshold" type="range" min="0.05" max="0.95" step="0.05" value="0.5">
+            <div class="range-labels"><span>More body</span><span>Cleaner edges</span></div>
+          </div>
+
+          <div class="keyhints" aria-hidden="true">
+            <span><kbd>B</kbd> capture</span>
+            <span><kbd>C</kbd> reset</span>
+            <span><kbd>I</kbd> lock</span>
+            <span><kbd>V</kbd> view</span>
+            <span><kbd>D</kbd> HUD</span>
+            <span><kbd>Q</kbd> exit</span>
+          </div>
+
+          <p class="ctl-note">
+            The browser demo mirrors the desktop pipeline; the shipped app runs the same MediaPipe models
+            locally with OpenCV and feeds OBS Virtual Camera.
+          </p>
+        </aside>
+      </div>
+    </div>
+  </section>
+
+  <section id="meet" class="section">
+    <div class="wrap meet-grid-wrap">
+      <div class="meet-copy">
+        <span class="eyebrow">The last mile</span>
+        <h2>Your meeting feed, unchanged</h2>
+        <p>
+          The app never touches Google Meet directly. It renders a clean, HUD-free output window that OBS
+          window-captures and republishes as a standard virtual camera. To Meet, it is just another 720p webcam.
+        </p>
+        <ol class="mini-steps">
+          <li><span>1</span><div>OBS → <b>Window Capture</b> → <code>GestureInvisibility Output</code></div></li>
+          <li><span>2</span><div>Click <b>Start Virtual Camera</b> in the OBS controls dock</div></li>
+          <li><span>3</span><div>Meet → Settings → Video → <code>OBS Virtual Camera</code></div></li>
+        </ol>
+        <div class="meet-note"><span class="dot"></span>The tile on the right is live. Trigger the effect above and watch it update.</div>
+      </div>
+
+      <div class="meet-window" aria-label="Mock Google Meet call showing the processed GestureInvisibility feed">
+        <div class="meet-top">
+          <span class="meet-logo"><span class="m" aria-hidden="true"></span> Meet</span>
+          <span class="meet-time">10:24 AM · abc-defg-hij</span>
+        </div>
+        <div class="meet-grid">
+          <div class="meet-tile you" id="meetTile">
+            <canvas id="meetCanvas" width="480" height="270" aria-hidden="true"></canvas>
+            <span class="tile-label">You · OBS Virtual Camera</span>
+            <span class="tile-badge" id="meetBadge" hidden>✌ VANISHED</span>
+          </div>
+          <div class="meet-tile avatar a1"><div class="initials">AR</div><span class="tile-label">Aarav</span></div>
+          <div class="meet-tile avatar a2"><div class="initials">MK</div><span class="tile-label">Meera</span></div>
+          <div class="meet-tile avatar a3"><div class="initials">SR</div><span class="tile-label">Prof. Rao</span></div>
+        </div>
+        <div class="meet-bar" aria-hidden="true">
+          <span class="mbtn">🎙</span><span class="mbtn">📷</span><span class="mbtn">🖥</span>
+          <span class="mbtn">✋</span><span class="mbtn">⋯</span><span class="mbtn leave">📞</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="pipeline" class="section band">
+    <div class="wrap">
+      <div class="section-head">
+        <span class="eyebrow">Under the hood</span>
+        <h2>One gesture. Four stages of perception.</h2>
+        <p>
+          Two MediaPipe models run on every frame, in parallel. A deterministic controller then decides whether
+          pixel substitution should happen — and the compositor feathers the boundary so the silhouette never looks cut out.
+        </p>
+      </div>
+
+      <div class="flow">
+        <div class="flow-node">
+          <div class="flow-ico">◉</div>
+          <div class="flow-num">STAGE 01</div>
+          <h3>Acquire</h3>
+          <p>DirectShow webcam at 1280×720 @ 30 FPS, with FPS smoothing and clean resource teardown.</p>
+        </div>
+        <div class="flow-node">
+          <div class="flow-ico">✋</div>
+          <div class="flow-num">STAGE 02</div>
+          <h3>Perceive</h3>
+          <p>Gesture Recognizer tracks 21 hand landmarks while the Selfie Segmenter labels human pixels.</p>
+        </div>
+        <div class="flow-node">
+          <div class="flow-ico">⚙</div>
+          <div class="flow-num">STAGE 03</div>
+          <h3>Decide</h3>
+          <p>Dual-threshold hysteresis arms on 3 positive frames; 5 negative frames plus 2 grace frames release.</p>
+        </div>
+        <div class="flow-node">
+          <div class="flow-ico">◧</div>
+          <div class="flow-num">STAGE 04</div>
+          <h3>Composite</h3>
+          <p>Gaussian-feathered alpha blending swaps person pixels with the stored empty-room baseline.</p>
+        </div>
+        <div class="flow-node">
+          <div class="flow-ico">▣</div>
+          <div class="flow-num">STAGE 05</div>
+          <h3>Broadcast</h3>
+          <p>OBS captures the clean window and publishes it as a DirectShow virtual camera for Meet.</p>
+        </div>
+      </div>
+
+      <div class="pipeline-detail">
+        <div class="detail-card">
+          <h3>Soft-edge alpha compositing</h3>
+          <p>Mask probabilities become an alpha channel; a 5 px Gaussian kernel keeps the silhouette edge anti-aliased without ghosting.</p>
+          <div class="formula">
+            α = <em>G</em><sub>σ</sub> ∗ ( <em>M</em> / 255 )<br>
+            <em>O</em>(x,y) = (1 − α) · <em>I</em><sub>live</sub> + α · <em>B</em><sub>room</sub>
+          </div>
+          <p class="tiny">The browser demo uses the same equation, implemented with canvas alpha compositing rather than NumPy.</p>
+        </div>
+        <div class="detail-card">
+          <h3>Invisibility state machine</h3>
+          <p>A gesture is a request, not a command. Background availability and manual overrides are checked first.</p>
+          <div class="sm">
+            <span class="sm-node visible">VISIBLE</span>
+            <span class="sm-arrow">→<small>✌ × 3</small></span>
+            <span class="sm-node invisible">INVISIBLE</span>
+            <span class="sm-arrow">→<small>5 + 2 frames</small></span>
+            <span class="sm-node visible">VISIBLE</span>
+          </div>
+          <div class="sm" style="margin-top:9px">
+            <span class="sm-node blocked">BLOCKED</span>
+            <span style="font-size:9px;color:var(--dim);line-height:1.5">Gesture recognised, but no background captured. The app refuses to disappear instead of showing a black frame.</span>
+          </div>
+          <ul class="fact-list">
+            <li><span class="tick">◆</span><span><b>Manual lock</b> via <kbd>I</kbd> keeps you invisible without holding a hand up.</span></li>
+            <li><span class="tick">◆</span><span><b>Fail-safe</b>: deleting the background immediately returns the feed to visible.</span></li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" style="padding-top:56px;padding-bottom:56px">
+    <div class="wrap">
+      <div class="stats">
+        <div class="stat"><b>87 / 87</b><span>headless tests passing</span><em>100% pass rate</em></div>
+        <div class="stat"><b>~25 ms</b><span>per frame, CPU-only inference</span><em>No GPU required</em></div>
+        <div class="stat"><b>0</b><span>cloud requests during operation</span><em>Fully offline</em></div>
+        <div class="stat"><b>21</b><span>3D hand landmarks tracked</span><em>MediaPipe Tasks</em></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="controls" class="section" style="padding-top:30px">
+    <div class="wrap">
+      <div class="section-head split">
+        <div class="section-head-copy">
+          <span class="eyebrow">Keyboard-first</span>
+          <h2>Stay in the video window</h2>
+          <p>Every action is a keypress, so you never have to leave the preview to disappear mid-sentence.</p>
+        </div>
+        <div class="head-extra">
+          <span class="source-pill"><span class="dot"></span>Keys work while this section is on screen</span>
+        </div>
+      </div>
+
+      <div class="keys">
+        <div class="keyrow">
+          <div class="keyset"><kbd>B</kbd></div>
+          <div><b>Capture empty room</b><p>Auto-wait verifies the frame is person-free before saving the baseline.</p></div>
+        </div>
+        <div class="keyrow">
+          <div class="keyset"><kbd>C</kbd></div>
+          <div><b>Reset background</b><p>Deletes the stored frame and safely returns to visible mode.</p></div>
+        </div>
+        <div class="keyrow">
+          <div class="keyset"><kbd>I</kbd></div>
+          <div><b>Manual invisibility lock</b><p>Toggle invisibility without holding a gesture. Press again to release.</p></div>
+        </div>
+        <div class="keyrow">
+          <div class="keyset"><kbd>D</kbd></div>
+          <div><b>Clean OBS mode</b><p>Hides the diagnostic HUD so the OBS window capture stays pristine.</p></div>
+        </div>
+        <div class="keyrow">
+          <div class="keyset"><kbd>V</kbd></div>
+          <div><b>Cycle view mode</b><p>Composite → Live → Mask → Overlay → Triptych.</p></div>
+        </div>
+        <div class="keyrow">
+          <div class="keyset"><kbd>+</kbd><kbd>−</kbd></div>
+          <div><b>Adjust threshold</b><p>Move segmentation confidence in 0.05 steps to trim halos or recover clipped hair.</p></div>
+        </div>
+        <div class="keyrow sim-only">
+          <div class="keyset"><kbd>P</kbd></div>
+          <div><b>Peace sign (simulator)</b><p>Raises the simulated hand in the built-in demo scene.</p></div>
+        </div>
+        <div class="keyrow">
+          <div class="keyset"><kbd>Q</kbd><kbd>Esc</kbd></div>
+          <div><b>Stop the demo</b><p>Releases the camera and returns to the start screen. The desktop app exits entirely.</p></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="setup" class="section band">
+    <div class="wrap">
+      <div class="section-head">
+        <span class="eyebrow">Run the real thing</span>
+        <h2>Three steps to disappear in Meet</h2>
+        <p>The desktop app is the deliverable; this page is its zero-install demo. Everything below runs locally on Windows.</p>
+      </div>
+
+      <div class="setup-grid">
+        <div class="setup-card">
+          <div class="setup-top"><span>STEP 01</span><span class="setup-badge">Terminal</span></div>
+          <h3>Launch the pipeline</h3>
+          <p>Activate the project's virtual environment and start in clean OBS mode — no HUD, just the composite.</p>
+          <div class="cmd">
+            <code>python main.py --view composite --clean-output</code>
+            <button class="copy" type="button" data-copy="python main.py --view composite --clean-output">copy</button>
+          </div>
+        </div>
+        <div class="setup-card">
+          <div class="setup-top"><span>STEP 02</span><span class="setup-badge">OBS</span></div>
+          <h3>Capture &amp; publish</h3>
+          <p>Window Capture the <code style="font-family:var(--mono);font-size:10px">GestureInvisibility Output</code> window, set capture method to Windows 10, then click <b>Start Virtual Camera</b>.</p>
+          <div class="cmd">
+            <code>OBS → Window Capture → Start Virtual Camera</code>
+          </div>
+        </div>
+        <div class="setup-card">
+          <div class="setup-top"><span>STEP 03</span><span class="setup-badge">Meet</span></div>
+          <h3>Select the camera</h3>
+          <p>In Meet, open Settings → Video and choose <b>OBS Virtual Camera</b>. Press <kbd>B</kbd>, step out, then return and flash ✌️.</p>
+          <div class="cmd">
+            <code>Meet → Settings → Video → OBS Virtual Camera</code>
+          </div>
+        </div>
+      </div>
+
+      <div class="req">
+        <span class="tag"><b>OS</b> Windows 10 / 11 (64-bit)</span>
+        <span class="tag"><b>Python</b> 3.11.x</span>
+        <span class="tag"><b>Hardware</b> any webcam</span>
+        <span class="tag"><b>Also</b> OBS Studio 30.x+</span>
+        <span class="tag"><b>Network</b> not required at runtime</span>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" style="padding-top:64px;padding-bottom:64px">
+    <div class="wrap">
+      <div class="section-head">
+        <span class="eyebrow">Straight talk</span>
+        <h2>Honest constraints, obvious next steps</h2>
+      </div>
+      <div class="limits">
+        <div class="limit-card amber">
+          <h3><span class="hico">⚠</span> Known limitations</h3>
+          <ul class="limit-list">
+            <li><b>Static room assumption.</b> The baseline is a still image, so shifting sunlight or a toggled lamp needs a recapture with <kbd>B</kbd>.</li>
+            <li><b>Shadows disappear.</b> A shadow you cast on the wall is part of your silhouette, so it vanishes with you.</li>
+            <li><b>Keep the window visible.</b> Minimising the OpenCV output pauses Windows' rendering loop and freezes the OBS capture.</li>
+            <li><b>One camera owner.</b> Windows allows a single app to hold the webcam; close Zoom, Teams and Discord first.</li>
+          </ul>
+        </div>
+        <div class="limit-card">
+          <h3><span class="hico" style="color:var(--mint)">↗</span> On the roadmap</h3>
+          <ul class="limit-list">
+            <li><b>Adaptive lighting.</b> Running histogram or Gaussian-mixture updates keep the baseline matched to ambient light.</li>
+            <li><b>Synthetic backgrounds.</b> Office, library or beach presets for rooms that cannot be captured empty.</li>
+            <li><b>Gesture palette.</b> Open palm to mute, thumbs-up to react — the controller already separates perception from state.</li>
+            <li><b>Native virtual camera.</b> A bundled DirectShow filter to remove the OBS dependency and enable one-click setup.</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<footer>
+  <div class="wrap">
+    <div class="footer-inner">
+      <div class="footer-brand">
+        <span class="brand-mark" aria-hidden="true">✌</span>
+        <div>
+          <b>GestureInvisibility</b>
+          <span>Gesture-controlled invisibility for video calls</span>
+        </div>
+      </div>
+      <div class="tech" aria-label="Built with">
+        <span>Python 3.11</span><span>OpenCV</span><span>MediaPipe Tasks</span><span>NumPy</span><span>OBS Studio</span><span>Pytest</span>
+      </div>
+    </div>
+    <p class="footer-note">
+      This page is an interactive browser recreation of the GestureInvisibility desktop pipeline, built for demonstration.
+      The product itself is a Python + OpenCV + MediaPipe application that broadcasts through OBS Virtual Camera into Google Meet.
+      Camera frames are processed locally and are never uploaded.
+    </p>
+  </div>
+</footer>
+
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script type="module">
+  /* =====================================================================
+     GestureInvisibility — interactive browser recreation of the pipeline
+     ===================================================================== */
+
+  const VISION_CDN = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
+  const GESTURE_REMOTE = 'https://storage.googleapis.com/mediapipe-models/gesture_recognizer/gesture_recognizer/float16/1/gesture_recognizer.task';
+  const SEG_REMOTE = 'https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter_landscape/float16/latest/selfie_segmenter_landscape.tflite';
+
+  const ACTIVATE_FRAMES = 3;
+  const RELEASE_FRAMES = 5;
+  const GRACE_FRAMES = 2;
+  const VIEWS = ['composite', 'live', 'mask', 'overlay', 'triptych'];
+
+  const HAND_CONNECTIONS = [
+    [0,1],[1,2],[2,3],[3,4],
+    [0,5],[5,6],[6,7],[7,8],
+    [5,9],[9,10],[10,11],[11,12],
+    [9,13],[13,14],[14,15],[15,16],
+    [13,17],[17,18],[18,19],[19,20],
+    [0,17]
+  ];
+
+  const $ = (sel, root = document) => root.querySelector(sel);
+  const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
+
+  const ui = {
+    display: $('#display'),
+    stage: $('#stage'),
+    stageHud: $('#stageHud'),
+    modeChip: $('#modeChip'),
+    bgChip: $('#bgChip'),
+    gestureChip: $('#gestureChip'),
+    fpsChip: $('#fpsChip'),
+    fpsChipTop: $('#fpsChipTop'),
+    resLabel: $('#resLabel'),
+    cleanPill: $('#cleanPill'),
+    banner: $('#banner'),
+    overlay: $('#startOverlay'),
+    startIcon: $('#startIcon'),
+    startTitle: $('#startTitle'),
+    startText: $('#startText'),
+    startActions: $('#startActions'),
+    startNote: $('#startNote'),
+    startCamera: $('#startCamera'),
+    startSim: $('#startSim'),
+    bootList: $('#bootList'),
+    srcBadge: $('#srcBadge'),
+    captureBtn: $('#captureBtn'),
+    clearBtn: $('#clearBtn'),
+    manualBtn: $('#manualBtn'),
+    simHandBtn: $('#simHandBtn'),
+    disappearHelp: $('#disappearHelp'),
+    threshold: $('#threshold'),
+    thresholdOut: $('#thresholdOut'),
+    hudBtn: $('#hudBtn'),
+    landmarksBtn: $('#landmarksBtn'),
+    soundBtn: $('#soundBtn'),
+    expandBtn: $('#expandBtn'),
+    meetCanvas: $('#meetCanvas'),
+    meetTile: $('#meetTile'),
+    meetBadge: $('#meetBadge'),
+    toast: $('#toast')
+  };
+
+  const displayCtx = ui.display.getContext('2d');
+  const meetCtx = ui.meetCanvas.getContext('2d');
+
+  function makeCanvas() { return document.createElement('canvas'); }
+  const liveC = makeCanvas();
+  const outC = makeCanvas();
+  const maskC = makeCanvas();
+  const alphaC = makeCanvas();
+  const fgC = makeCanvas();
+  const bgC = makeCanvas();
+  const tintC = makeCanvas();
+  const simMaskC = makeCanvas();
+  const maskSmall = makeCanvas();
+
+  const liveCtx = liveC.getContext('2d');
+  const outCtx = outC.getContext('2d');
+  const maskCtx = maskC.getContext('2d');
+  const alphaCtx = alphaC.getContext('2d');
+  const fgCtx = fgC.getContext('2d');
+  const bgCtx = bgC.getContext('2d');
+  const tintCtx = tintC.getContext('2d');
+  const simMaskCtx = simMaskC.getContext('2d');
+  const maskSmallCtx = maskSmall.getContext('2d', { willReadFrequently: true });
+
+  let W = 960;
+  let H = 540;
+  let audioCtx = null;
+
+  const state = {
+    mode: 'idle',              // idle | sim | camera
+    starting: false,
+    video: null,
+    stream: null,
+    gestureModel: null,
+    segmenter: null,
+    visionMod: null,
+
+    invisible: false,
+    manual: false,
+    trigger: 'NONE',
+    blocked: false,
+    blockedNoticeShown: false,
+    bgReady: false,
+
+    gestureActive: false,
+    posStreak: 0,
+    negStreak: 0,
+    grace: 0,
+    rawGesture: 'None',
+    rawScore: 0,
+    landmarks: null,
+
+    view: 'composite',
+    hud: true,
+    landmarksOn: true,
+    sound: true,
+    threshold: 0.5,
+    feather: 5,
+
+    simHandUp: false,
+    simPersonOut: false,
+
+    capture: { active: false, streak: 0, hadPerson: false },
+    occupancy: 1,
+
+    frames: 0,
+    fps: 0,
+    fpsAt: 0,
+    lastLogic: 0,
+    lastGesture: 0,
+    lastSim: 0,
+    segBusy: false,
+    segStartedAt: 0,
+    maskReady: false,
+    demoVisible: true,
+    bannerTimer: null,
+    toastTimer: null,
+    lastInvisible: false
+  };
+
+  /* ------------------------------------------------------------------ */
+  /* Bootstrap                                                          */
+  /* ------------------------------------------------------------------ */
+
+  function init() {
+    resizeWorkCanvases();
+    bindUI();
+    setView('composite');
+    syncUI();
+    requestAnimationFrame(loop);
+
+    const params = new URLSearchParams(location.search);
+    if (params.get('sim') === '1') {
+      setTimeout(() => startSimulator(), 120);
+    }
+  }
+
+  function resizeWorkCanvases() {
+    [liveC, outC, maskC, alphaC, fgC, bgC, tintC, simMaskC].forEach((c) => {
+      c.width = W;
+      c.height = H;
+    });
+    if (state.view !== 'triptych') {
+      ui.display.width = W;
+      ui.display.height = H;
+    }
+    ui.resLabel.textContent = `${W} × ${H}`;
+  }
+
+  function setWorkSize(w, h) {
+    W = Math.round(w);
+    H = Math.round(h);
+    resizeWorkCanvases();
+    state.bgReady = false;
+    bgCtx.clearRect(0, 0, W, H);
+    if (state.view === 'triptych') {
+      ui.display.width = 1440;
+      ui.display.height = 270;
+    }
+    syncUI();
+  }
+
+  function resetController() {
+    state.invisible = false;
+    state.manual = false;
+    state.trigger = 'NONE';
+    state.blocked = false;
+    state.blockedNoticeShown = false;
+    state.gestureActive = false;
+    state.posStreak = 0;
+    state.negStreak = 0;
+    state.grace = 0;
+    state.rawGesture = 'None';
+    state.rawScore = 0;
+    state.landmarks = null;
+    state.lastInvisible = false;
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* UI wiring                                                          */
+  /* ------------------------------------------------------------------ */
+
+  function bindUI() {
+    ui.startCamera.addEventListener('click', startCamera);
+    ui.startSim.addEventListener('click', startSimulator);
+
+    ui.captureBtn.addEventListener('click', startCapture);
+    ui.clearBtn.addEventListener('click', clearBackground);
+    ui.manualBtn.addEventListener('click', toggleManual);
+    ui.simHandBtn.addEventListener('click', () => setSimHand(!state.simHandUp));
+
+    $$('.viewtab').forEach((btn) => {
+      btn.addEventListener('click', () => setView(btn.dataset.view));
+    });
+
+    ui.threshold.addEventListener('input', () => {
+      state.threshold = Number(ui.threshold.value);
+      ui.thresholdOut.textContent = state.threshold.toFixed(2);
+    });
+
+    ui.hudBtn.addEventListener('click', () => setHud(!state.hud));
+    ui.landmarksBtn.addEventListener('click', () => setLandmarks(!state.landmarksOn));
+    ui.soundBtn.addEventListener('click', () => setSound(!state.sound));
+    ui.expandBtn.addEventListener('click', toggleFullscreen);
+
+    $$('.copy').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const text = btn.dataset.copy || '';
+        try {
+          await navigator.clipboard.writeText(text);
+          btn.textContent = 'copied';
+          showToast('Command copied to clipboard.');
+          setTimeout(() => { btn.textContent = 'copy'; }, 1800);
+        } catch (err) {
+          showToast('Copy failed — select the command manually.');
+        }
+      });
+    });
+
+    window.addEventListener('keydown', onKeyDown);
+
+    if ('IntersectionObserver' in window) {
+      const io = new IntersectionObserver((entries) => {
+        for (const entry of entries) state.demoVisible = entry.isIntersecting;
+      }, { threshold: 0.12 });
+      io.observe($('#demo'));
+    }
+  }
+
+  function onKeyDown(event) {
+    const tag = (event.target && event.target.tagName || '').toLowerCase();
+    if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    if (!state.demoVisible) return;
+
+    const key = event.key;
+    const lower = key.toLowerCase();
+    const running = state.mode === 'camera' || state.mode === 'sim';
+
+    if (lower === 'b') {
+      event.preventDefault();
+      if (running) startCapture(); else nudgeStart();
+      return;
+    }
+    if (lower === 'c') {
+      event.preventDefault();
+      if (running) clearBackground(); else nudgeStart();
+      return;
+    }
+    if (lower === 'i') {
+      event.preventDefault();
+      if (running) toggleManual(); else nudgeStart();
+      return;
+    }
+    if (lower === 'd') {
+      event.preventDefault();
+      setHud(!state.hud);
+      return;
+    }
+    if (lower === 'v') {
+      event.preventDefault();
+      const idx = VIEWS.indexOf(state.view);
+      setView(VIEWS[(idx + 1) % VIEWS.length]);
+      showToast(`View mode: ${state.view.toUpperCase()}`);
+      return;
+    }
+    if (lower === 'p') {
+      if (state.mode !== 'sim') return;
+      event.preventDefault();
+      setSimHand(!state.simHandUp);
+      return;
+    }
+    if (key === '+' || key === '=') {
+      event.preventDefault();
+      setThreshold(state.threshold + 0.05);
+      return;
+    }
+    if (key === '-' || key === '_') {
+      event.preventDefault();
+      setThreshold(state.threshold - 0.05);
+      return;
+    }
+    if (lower === 'q' || key === 'Escape') {
+      if (!running && state.overlay.classList.contains('hidden')) return;
+      event.preventDefault();
+      stopDemo();
+    }
+  }
+
+  function nudgeStart() {
+    ui.overlay.classList.remove('hidden');
+    showToast('Start the camera or the simulator first.');
+  }
+
+  function setThreshold(value) {
+    const next = Math.min(0.95, Math.max(0.05, Math.round(value * 100) / 100));
+    state.threshold = next;
+    ui.threshold.value = String(next);
+    ui.thresholdOut.textContent = next.toFixed(2);
+    showToast(`Segmentation threshold: ${next.toFixed(2)}`);
+  }
+
+  function setHud(on) {
+    state.hud = on;
+    ui.hudBtn.setAttribute('aria-pressed', String(on));
+    ui.stageHud.hidden = !on || state.view === 'triptych';
+    ui.cleanPill.textContent = on ? 'HUD ON' : 'CLEAN MODE';
+  }
+
+  function setLandmarks(on) {
+    state.landmarksOn = on;
+    ui.landmarksBtn.setAttribute('aria-pressed', String(on));
+    showToast(on ? 'Hand skeleton overlay enabled.' : 'Hand skeleton overlay hidden.');
+  }
+
+  function setSound(on) {
+    state.sound = on;
+    ui.soundBtn.setAttribute('aria-pressed', String(on));
+    ui.soundBtn.innerHTML = `${on ? '🔊' : '🔇'}<span>Chimes</span>`;
+    if (on) chime(1200, 0.08);
+  }
+
+  async function toggleFullscreen() {
+    try {
+      if (!document.fullscreenElement) await ui.stage.requestFullscreen();
+      else await document.exitFullscreen();
+    } catch (err) {
+      showToast('Fullscreen is not available in this browser.');
+    }
+  }
+
+  function setView(view) {
+    if (!VIEWS.includes(view)) return;
+    state.view = view;
+    $$('.viewtab').forEach((btn) => {
+      btn.setAttribute('aria-selected', String(btn.dataset.view === view));
+    });
+    if (view === 'triptych') {
+      ui.display.width = 1440;
+      ui.display.height = 270;
+    } else {
+      ui.display.width = W;
+      ui.display.height = H;
+    }
+    ui.stage.classList.toggle('triptych', view === 'triptych');
+    ui.stageHud.hidden = !state.hud || view === 'triptych';
+    renderFrame();
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Notifications & sound                                              */
+  /* ------------------------------------------------------------------ */
+
+  function showToast(message) {
+    ui.toast.textContent = message;
+    ui.toast.classList.add('show');
+    clearTimeout(state.toastTimer);
+    state.toastTimer = setTimeout(() => ui.toast.classList.remove('show'), 2600);
+  }
+
+  function showBanner(message, kind = 'info', duration = 3200) {
+    ui.banner.textContent = message;
+    ui.banner.className = 'stage-banner' + (kind && kind !== 'info' ? ` ${kind}` : '');
+    clearTimeout(state.bannerTimer);
+    if (duration > 0) {
+      state.bannerTimer = setTimeout(() => ui.banner.classList.add('hidden'), duration);
+    }
+  }
+
+  function hideBanner() {
+    clearTimeout(state.bannerTimer);
+    ui.banner.classList.add('hidden');
+  }
+
+  function flashStage() {
+    ui.stage.classList.remove('flash');
+    void ui.stage.offsetWidth;
+    ui.stage.classList.add('flash');
+    setTimeout(() => ui.stage.classList.remove('flash'), 700);
+  }
+
+  function chime(frequency, duration) {
+    if (!state.sound) return;
+    try {
+      const Ctor = window.AudioContext || window.webkitAudioContext;
+      if (!Ctor) return;
+      audioCtx = audioCtx || new Ctor();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      const now = audioCtx.currentTime;
+      osc.type = 'sine';
+      osc.frequency.value = frequency;
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.exponentialRampToValueAtTime(0.12, now + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+      osc.connect(gain).connect(audioCtx.destination);
+      osc.start(now);
+      osc.stop(now + duration + 0.02);
+    } catch (err) { /* audio is optional */ }
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Start overlay                                                      */
+  /* ------------------------------------------------------------------ */
+
+  function resetBoot() {
+    $$('.boot-row').forEach((row) => { row.dataset.state = 'pending'; });
+  }
+
+  function setBoot(step, status) {
+    const row = $(`.boot-row[data-step="${step}"]`);
+    if (row) row.dataset.state = status;
+  }
+
+  function showStartOverlay() {
+    ui.overlay.classList.remove('hidden');
+    ui.startIcon.textContent = '✌';
+    ui.startIcon.classList.remove('warn');
+    ui.startTitle.textContent = 'Try the effect live';
+    ui.startText.textContent = 'Allow camera access to run the real MediaPipe pipeline in your browser, or launch the built-in simulator.';
+    ui.bootList.hidden = true;
+    ui.startActions.hidden = false;
+    ui.startNote.hidden = false;
+    ui.startCamera.disabled = false;
+    ui.startSim.disabled = false;
+    ui.startCamera.textContent = 'Start camera';
+    ui.startSim.textContent = 'Run simulator instead';
+  }
+
+  function showBootOverlay() {
+    ui.overlay.classList.remove('hidden');
+    ui.startIcon.textContent = '✌';
+    ui.startIcon.classList.remove('warn');
+    ui.startTitle.textContent = 'Loading on-device models';
+    ui.startText.textContent = 'Requesting camera access, then loading the Gesture Recognizer and Selfie Segmenter. This can take a few seconds.';
+    resetBoot();
+    ui.bootList.hidden = false;
+    ui.startActions.hidden = true;
+    ui.startNote.hidden = false;
+    ui.startNote.textContent = 'Everything runs locally. Video frames are never uploaded.';
+  }
+
+  function showCameraError(err) {
+    console.error('[GestureInvisibility]', err);
+    ui.overlay.classList.remove('hidden');
+    ui.startIcon.textContent = '⚠';
+    ui.startIcon.classList.add('warn');
+    ui.startTitle.textContent = 'Camera unavailable';
+    ui.startText.textContent = cameraErrorText(err);
+    ui.bootList.hidden = true;
+    ui.startActions.hidden = false;
+    ui.startNote.hidden = false;
+    ui.startNote.textContent = 'The simulator is fully offline and needs no permissions.';
+    ui.startCamera.disabled = false;
+    ui.startSim.disabled = false;
+    ui.startCamera.textContent = 'Try camera again';
+    ui.startSim.textContent = 'Run the simulator';
+  }
+
+  function cameraErrorText(err) {
+    const name = (err && err.name) || '';
+    const message = String((err && err.message) || '');
+    if (name === 'NotAllowedError' || name === 'SecurityError' || /permission|denied/i.test(message)) {
+      return 'Camera permission was denied. Allow camera access for this page (or serve it over http://localhost) and try again.';
+    }
+    if (name === 'NotFoundError' || name === 'OverconstrainedError') {
+      return 'No usable camera was found. Plug one in and retry, or run the simulator instead.';
+    }
+    if (name === 'NotReadableError' || name === 'TrackStartError') {
+      return 'The camera is busy in another app (Zoom, Teams, Meet). Close it, then try again.';
+    }
+    if (name === 'NotSupportedError') {
+      return 'This browser does not expose a camera API. The simulator still demonstrates the full pipeline.';
+    }
+    if (/import|model|fetch|network|wasm|WebGL/i.test(message)) {
+      return 'The MediaPipe runtime or model files could not be loaded. Check your connection, or use the simulator — it needs no network.';
+    }
+    return 'Something went wrong while starting the camera or loading MediaPipe. The simulator is a complete offline alternative.';
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Camera & MediaPipe lifecycle                                       */
+  /* ------------------------------------------------------------------ */
+
+  function cleanupMedia() {
+    try { if (state.stream) state.stream.getTracks().forEach((t) => t.stop()); } catch (err) { /* ignore */ }
+    try { if (state.gestureModel) state.gestureModel.close(); } catch (err) { /* ignore */ }
+    try { if (state.segmenter) state.segmenter.close(); } catch (err) { /* ignore */ }
+    state.stream = null;
+    state.video = null;
+    state.gestureModel = null;
+    state.segmenter = null;
+    state.visionMod = null;
+    state.segBusy = false;
+    state.maskReady = false;
+  }
+
+  async function startCamera() {
+    if (state.starting) return;
+    if (state.mode === 'camera') return;
+
+    cleanupMedia();
+    state.mode = 'idle';
+    state.starting = true;
+    state.simHandUp = false;
+    state.simPersonOut = false;
+    state.capture = { active: false, streak: 0, hadPerson: false };
+    resetController();
+    state.bgReady = false;
+    bgCtx.clearRect(0, 0, W, H);
+    showBootOverlay();
+    syncUI();
+
+    try {
+      setBoot('camera', 'active');
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        throw Object.assign(new Error('Camera API unavailable'), { name: 'NotSupportedError' });
+      }
+
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: {
+          width: { ideal: 1280 },
+          height: { ideal: 720 },
+          frameRate: { ideal: 30, max: 60 },
+          facingMode: 'user'
+        }
+      });
+      state.stream = stream;
+
+      const video = document.createElement('video');
+      video.playsInline = true;
+      video.muted = true;
+      video.autoplay = true;
+      video.srcObject = stream;
+      await new Promise((resolve, reject) => {
+        video.onloadedmetadata = () => resolve();
+        video.onerror = () => reject(new Error('Could not read metadata from the camera stream.'));
+        setTimeout(() => reject(new Error('Timed out waiting for the camera stream.')), 12000);
+      });
+      await video.play();
+      state.video = video;
+
+      const vw = video.videoWidth || 1280;
+      const vh = video.videoHeight || 720;
+      const scale = Math.min(1, 960 / vw);
+      setWorkSize(Math.max(480, Math.round((vw * scale) / 2) * 2), Math.max(270, Math.round((vh * scale) / 2) * 2));
+
+      setBoot('camera', 'done');
+      setBoot('gesture', 'active');
+      const { mod, vision } = await loadVisionRuntime();
+      state.visionMod = mod;
+      const gesturePath = await resolveModel('../models/gesture_recognizer.task', GESTURE_REMOTE);
+      state.gestureModel = await createGestureRecognizer(mod, vision, gesturePath);
+      setBoot('gesture', 'done');
+
+      setBoot('segmenter', 'active');
+      const segPath = await resolveModel('../models/selfie_segmenter_landscape.tflite', SEG_REMOTE);
+      state.segmenter = await createImageSegmenter(mod, vision, segPath);
+      setBoot('segmenter', 'done');
+
+      state.mode = 'camera';
+      state.starting = false;
+      resetController();
+      hideBanner();
+      ui.overlay.classList.add('hidden');
+      showBanner('Camera live. Capture the empty room first, then hold up ✌️.', 'info', 6000);
+      chime(1200, 0.08);
+    } catch (err) {
+      cleanupMedia();
+      state.mode = 'idle';
+      state.starting = false;
+      showCameraError(err);
+    } finally {
+      syncUI();
+    }
+  }
+
+  async function loadVisionRuntime() {
+    let mod;
+    try {
+      mod = await import(`${VISION_CDN}/vision_bundle.mjs`);
+    } catch (firstErr) {
+      mod = await import(VISION_CDN);
+    }
+    if (!mod || !mod.FilesetResolver) {
+      throw new Error('MediaPipe import succeeded but FilesetResolver is missing.');
+    }
+    const vision = await mod.FilesetResolver.forVisionTasks(`${VISION_CDN}/wasm`);
+    return { mod, vision };
+  }
+
+  async function resolveModel(localRelative, remoteUrl) {
+    if (location.protocol === 'http:' || location.protocol === 'https:') {
+      try {
+        const localUrl = new URL(localRelative, location.href).href;
+        const response = await fetch(localUrl, { method: 'HEAD', cache: 'no-store' });
+        if (response.ok) return localUrl;
+      } catch (err) { /* fall through to CDN */ }
+    }
+    return remoteUrl;
+  }
+
+  async function createGestureRecognizer(mod, vision, modelPath) {
+    const build = (delegate) => mod.GestureRecognizer.createFromOptions(vision, {
+      baseOptions: { modelAssetPath: modelPath, delegate },
+      runningMode: 'VIDEO',
+      numHands: 1,
+      minHandDetectionConfidence: 0.5,
+      minHandPresenceConfidence: 0.5,
+      minTrackingConfidence: 0.5
+    });
+    try {
+      return await build('GPU');
+    } catch (err) {
+      return await build('CPU');
+    }
+  }
+
+  async function createImageSegmenter(mod, vision, modelPath) {
+    const build = (delegate) => mod.ImageSegmenter.createFromOptions(vision, {
+      baseOptions: { modelAssetPath: modelPath, delegate },
+      runningMode: 'VIDEO',
+      outputCategoryMask: false,
+      outputConfidenceMasks: true
+    });
+    try {
+      return await build('GPU');
+    } catch (err) {
+      return await build('CPU');
+    }
+  }
+
+  function startSimulator() {
+    cleanupMedia();
+    state.starting = false;
+    state.mode = 'sim';
+    state.simHandUp = false;
+    state.simPersonOut = false;
+    state.capture = { active: false, streak: 0, hadPerson: false };
+    state.occupancy = 1;
+    setWorkSize(960, 540);
+    resetController();
+    ui.overlay.classList.add('hidden');
+    ui.simHandBtn.hidden = false;
+    setSimHand(false);
+    hideBanner();
+    showBanner('Simulator ready. Step 1: capture the empty room — the figure will step out.', 'info', 6500);
+    chime(1200, 0.08);
+    syncUI();
+  }
+
+  function stopDemo() {
+    if (state.mode === 'idle' && !state.starting) return;
+    cleanupMedia();
+    state.mode = 'idle';
+    state.starting = false;
+    state.simHandUp = false;
+    state.simPersonOut = false;
+    state.capture = { active: false, streak: 0, hadPerson: false };
+    resetController();
+    state.bgReady = false;
+    setWorkSize(960, 540);
+    bgCtx.clearRect(0, 0, W, H);
+    hideBanner();
+    showStartOverlay();
+    showToast('Demo stopped. Camera released.');
+    syncUI();
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Main loop                                                          */
+  /* ------------------------------------------------------------------ */
+
+  function loop(ts) {
+    requestAnimationFrame(loop);
+
+    state.frames++;
+    if (!state.fpsAt) state.fpsAt = ts;
+    if (ts - state.fpsAt >= 500) {
+      state.fps = Math.round((state.frames * 1000) / (ts - state.fpsAt));
+      state.frames = 0;
+      state.fpsAt = ts;
+      updateFps();
+    }
+
+    if (state.video && (state.mode === 'camera' || state.starting)) {
+      cameraTick(ts);
+      return;
+    }
+
+    if (ts - state.lastSim < 32) return;
+    state.lastSim = ts;
+    simTick(ts);
+  }
+
+  function updateFps() {
+    const label = state.fps ? `${state.fps} FPS` : '-- FPS';
+    ui.fpsChip.textContent = label;
+    ui.fpsChipTop.textContent = label;
+  }
+
+  function cameraTick(ts) {
+    const video = state.video;
+    if (!video || video.readyState < 2) return;
+
+    drawCameraLive();
+
+    if (state.starting || !state.segmenter) {
+      alphaCtx.clearRect(0, 0, W, H);
+      compositeFrame();
+      buildMaskView();
+      renderFrame();
+      return;
+    }
+
+    if (state.segBusy && ts - state.segStartedAt > 400) state.segBusy = false;
+
+    if (!state.segBusy) {
+      state.segBusy = true;
+      state.segStartedAt = ts;
+      try {
+        state.segmenter.segmentForVideo(video, ts, (result) => {
+          try { handleSegmentation(result); } finally { state.segBusy = false; }
+        });
+      } catch (err) {
+        state.segBusy = false;
+      }
+    }
+
+    if (state.gestureModel && ts - state.lastGesture >= 33) {
+      state.lastGesture = ts;
+      try {
+        const result = state.gestureModel.recognizeForVideo(video, ts);
+        handleGestureResult(result);
+      } catch (err) { /* skip this inference tick */ }
+    }
+
+    buildAlphaCamera();
+
+    if (ts - state.lastLogic >= 33) {
+      state.lastLogic = ts;
+      updateController(state.gestureActive);
+      checkCapture();
+      syncUI();
+    }
+
+    compositeFrame();
+    buildMaskView();
+    renderFrame();
+  }
+
+  function simTick(ts) {
+    const t = ts / 1000;
+    drawSimLive(t);
+    buildSimMask(t);
+    buildAlphaSim();
+    buildMaskView();
+
+    if (state.mode === 'sim' && ts - state.lastLogic >= 33) {
+      state.lastLogic = ts;
+      state.rawGesture = state.simHandUp ? 'Victory' : 'None';
+      state.rawScore = state.simHandUp ? 0.98 : 0;
+      updateSmoother(state.rawGesture, state.rawScore);
+      updateController(state.gestureActive);
+      checkCapture();
+      syncUI();
+    }
+
+    compositeFrame();
+    renderFrame();
+  }
+
+  function isRunning() {
+    return state.mode === 'camera' || state.mode === 'sim';
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Perception                                                         */
+  /* ------------------------------------------------------------------ */
+
+  function handleSegmentation(result) {
+    const masks = result && result.confidenceMasks;
+    if (!masks || !masks.length) return;
+    const mask = masks.length > 1 ? masks[1] : masks[0];
+    if (!mask) return;
+
+    const w = mask.width;
+    const h = mask.height;
+    if (!w || !h) return;
+
+    let data;
+    try { data = mask.getAsFloat32Array(); } catch (err) { return; }
+    if (!data || !data.length) return;
+
+    if (maskSmall.width !== w || maskSmall.height !== h) {
+      maskSmall.width = w;
+      maskSmall.height = h;
+    }
+
+    const image = maskSmallCtx.createImageData(w, h);
+    const px = image.data;
+    const threshold = state.threshold;
+    let count = 0;
+
+    for (let i = 0; i < w * h; i++) {
+      if (data[i] >= threshold) {
+        const o = i * 4;
+        px[o] = 255;
+        px[o + 1] = 255;
+        px[o + 2] = 255;
+        px[o + 3] = 255;
+        count++;
+      }
+    }
+
+    maskSmallCtx.putImageData(image, 0, 0);
+    state.maskReady = true;
+    state.occupancy = count / (w * h);
+  }
+
+  function handleGestureResult(result) {
+    let name = 'None';
+    let score = 0;
+    let landmarks = null;
+
+    if (result && result.gestures && result.gestures.length && result.gestures[0].length) {
+      const top = result.gestures[0][0];
+      if (top) {
+        name = top.categoryName || 'None';
+        score = typeof top.score === 'number' ? top.score : 0;
+      }
+    }
+    if (result && result.landmarks && result.landmarks.length) {
+      landmarks = result.landmarks[0];
+    }
+
+    state.rawGesture = name;
+    state.rawScore = score;
+    state.landmarks = landmarks && landmarks.length ? landmarks : null;
+    updateSmoother(name, score);
+  }
+
+  function updateSmoother(name, score) {
+    const positive = name === 'Victory' && score >= 0.5;
+
+    if (positive) {
+      state.posStreak++;
+      state.negStreak = 0;
+      if (!state.gestureActive && state.posStreak >= ACTIVATE_FRAMES) {
+        state.gestureActive = true;
+      }
+    } else {
+      state.negStreak++;
+      state.posStreak = 0;
+      if (state.gestureActive && state.negStreak >= RELEASE_FRAMES) {
+        state.gestureActive = false;
+      }
+    }
+  }
+
+  function updateController(gestureActive) {
+    if (!isRunning()) return;
+
+    if (state.manual) {
+      if (!state.bgReady) {
+        state.manual = false;
+        state.invisible = false;
+        state.trigger = 'NONE';
+        state.blocked = true;
+        showBanner('Background removed — invisibility safely deactivated.', 'warn', 3600);
+      } else {
+        state.invisible = true;
+        state.trigger = 'MANUAL';
+        state.blocked = false;
+      }
+    } else if (gestureActive) {
+      state.grace = GRACE_FRAMES;
+      if (!state.bgReady) {
+        state.invisible = false;
+        state.trigger = 'NONE';
+        state.blocked = true;
+        if (!state.blockedNoticeShown) {
+          state.blockedNoticeShown = true;
+          showBanner('PEACE SIGN DETECTED! Step aside and press B to capture the background first.', 'warn', 4000);
+          chime(420, 0.1);
+        }
+      } else {
+        state.invisible = true;
+        state.trigger = 'GESTURE';
+        state.blocked = false;
+        state.blockedNoticeShown = false;
+      }
+    } else {
+      state.blocked = false;
+      state.blockedNoticeShown = false;
+      if (state.invisible && state.trigger === 'GESTURE') {
+        if (state.grace > 0) {
+          state.grace--;
+        } else {
+          state.invisible = false;
+          state.trigger = 'NONE';
+        }
+      }
+    }
+
+    if (state.invisible !== state.lastInvisible) {
+      state.lastInvisible = state.invisible;
+      chime(state.invisible ? 1600 : 900, 0.12);
+      if (state.invisible) hideBanner();
+    }
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Commands                                                           */
+  /* ------------------------------------------------------------------ */
+
+  function toggleManual() {
+    if (!isRunning()) { nudgeStart(); return; }
+
+    if (!state.manual) {
+      if (!state.bgReady) {
+        state.blocked = true;
+        showBanner('CANNOT DISAPPEAR: capture the background first (press B).', 'warn', 4000);
+        chime(420, 0.1);
+        syncUI();
+        return;
+      }
+      state.manual = true;
+      state.invisible = true;
+      state.trigger = 'MANUAL';
+      state.blocked = false;
+      state.lastInvisible = true;
+      chime(1600, 0.12);
+      hideBanner();
+    } else {
+      state.manual = false;
+      state.invisible = false;
+      state.trigger = 'NONE';
+      state.lastInvisible = false;
+      chime(900, 0.12);
+    }
+    syncUI();
+  }
+
+  function startCapture() {
+    if (!isRunning()) { nudgeStart(); return; }
+    if (state.capture.active) return;
+
+    if (state.manual) {
+      state.manual = false;
+      state.invisible = false;
+      state.trigger = 'NONE';
+      state.lastInvisible = false;
+    }
+
+    if (state.mode === 'sim') {
+      setSimHand(false);
+      state.simPersonOut = true;
+    }
+
+    state.capture = { active: true, streak: 0, hadPerson: false };
+    showBanner('STEP COMPLETELY OUT OF VIEW… waiting for an empty room.', 'info', 0);
+    syncUI();
+  }
+
+  function checkCapture() {
+    if (!state.capture.active) return;
+
+    const occupancy = state.mode === 'sim'
+      ? (state.simPersonOut ? 0 : 1)
+      : state.occupancy;
+
+    if (occupancy > 0.02) {
+      if (!state.capture.hadPerson) {
+        state.capture.hadPerson = true;
+        showBanner('Still detecting a person — step completely out of frame.', 'warn', 0);
+      }
+      state.capture.streak = 0;
+      return;
+    }
+
+    if (state.capture.hadPerson) {
+      state.capture.hadPerson = false;
+      showBanner('Room looks empty. Holding for a clean capture…', 'info', 0);
+    }
+
+    state.capture.streak++;
+    if (state.capture.streak >= 12) finishCapture();
+  }
+
+  function finishCapture() {
+    state.capture = { active: false, streak: 0, hadPerson: false };
+
+    bgCtx.clearRect(0, 0, W, H);
+    bgCtx.drawImage(liveC, 0, 0);
+
+    state.bgReady = true;
+    state.blocked = false;
+    state.blockedNoticeShown = false;
+
+    chime(1200, 0.22);
+    flashStage();
+    showBanner('CLEAN EMPTY ROOM CAPTURED! Now show the peace sign ✌️', 'success', 5600);
+    syncUI();
+
+    if (state.mode === 'sim') {
+      setTimeout(() => {
+        if (state.mode === 'sim') state.simPersonOut = false;
+      }, 850);
+    }
+  }
+
+  function clearBackground() {
+    if (!isRunning()) { nudgeStart(); return; }
+
+    state.bgReady = false;
+    bgCtx.clearRect(0, 0, W, H);
+    state.manual = false;
+    state.invisible = false;
+    state.trigger = 'NONE';
+    state.lastInvisible = false;
+    state.blocked = false;
+    state.blockedNoticeShown = false;
+
+    chime(600, 0.12);
+    showBanner('Background deleted. Capture a new empty room with B.', 'warn', 3600);
+    syncUI();
+  }
+
+  function setSimHand(up) {
+    if (state.mode !== 'sim') return;
+    if (state.capture.active) {
+      showToast('Wait for the empty-room capture to finish first.');
+      return;
+    }
+
+    state.simHandUp = !!up;
+    ui.simHandBtn.classList.toggle('is-on', state.simHandUp);
+    ui.simHandBtn.setAttribute('aria-pressed', String(state.simHandUp));
+    ui.simHandBtn.innerHTML = state.simHandUp
+      ? '✌ Peace sign held — lower it <kbd>P</kbd>'
+      : '✌ Hold peace sign <kbd>P</kbd>';
+
+    if (state.simHandUp) hideBanner();
+    syncUI();
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Compositing layers                                                 */
+  /* ------------------------------------------------------------------ */
+
+  const TAU = Math.PI * 2;
+
+  function drawCameraLive() {
+    const ctx = liveCtx;
+    ctx.clearRect(0, 0, W, H);
+    ctx.save();
+    ctx.translate(W, 0);
+    ctx.scale(-1, 1);
+    ctx.drawImage(state.video, 0, 0, W, H);
+    ctx.restore();
+
+    if (state.landmarksOn && state.landmarks) {
+      const pts = state.landmarks.map((p) => ({ x: (1 - p.x) * W, y: p.y * H }));
+      drawSkeleton(ctx, pts);
+    }
+  }
+
+  function buildAlphaCamera() {
+    const ctx = alphaCtx;
+    ctx.clearRect(0, 0, W, H);
+    if (!state.segmenter || !state.maskReady) return;
+
+    ctx.save();
+    ctx.translate(W, 0);
+    ctx.scale(-1, 1);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.filter = `blur(${state.feather}px)`;
+    ctx.drawImage(maskSmall, 0, 0, W, H);
+    ctx.restore();
+
+    if (state.landmarks && state.landmarks.length) {
+      const pts = state.landmarks.map((p) => ({ x: (1 - p.x) * W, y: p.y * H }));
+      fillHull(ctx, pts);
+    }
+  }
+
+  function drawSimLive(t) {
+    const ctx = liveCtx;
+    ctx.clearRect(0, 0, W, H);
+    ctx.save();
+    ctx.scale(W / 960, H / 540);
+    drawSimRoom(ctx, t);
+    if (!state.simPersonOut) drawSimPerson(ctx, t, state.simHandUp, false);
+    drawSimDesk(ctx);
+    ctx.restore();
+
+    if (state.landmarksOn && state.simHandUp && !state.simPersonOut) {
+      drawSimSkeleton(liveCtx, t);
+    }
+  }
+
+  function buildSimMask(t) {
+    const ctx = simMaskCtx;
+    ctx.clearRect(0, 0, W, H);
+    if (state.simPersonOut) return;
+    ctx.save();
+    ctx.scale(W / 960, H / 540);
+    drawSimPerson(ctx, t, state.simHandUp, true);
+    ctx.restore();
+  }
+
+  function buildAlphaSim() {
+    const ctx = alphaCtx;
+    ctx.clearRect(0, 0, W, H);
+    if (state.simPersonOut) return;
+
+    ctx.save();
+    ctx.imageSmoothingEnabled = true;
+    ctx.filter = `blur(${Math.max(2, state.feather * 0.7)}px)`;
+    ctx.drawImage(simMaskC, 0, 0, W, H);
+    ctx.restore();
+  }
+
+  function buildMaskView() {
+    const ctx = maskCtx;
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, W, H);
+    ctx.drawImage(alphaC, 0, 0);
+  }
+
+  function compositeFrame() {
+    const ctx = outCtx;
+    ctx.clearRect(0, 0, W, H);
+
+    if (!state.invisible || !state.bgReady) {
+      ctx.drawImage(liveC, 0, 0);
+      return;
+    }
+
+    // result = background + (live cut out by the person alpha)
+    ctx.drawImage(bgC, 0, 0);
+
+    fgCtx.clearRect(0, 0, W, H);
+    fgCtx.globalCompositeOperation = 'source-over';
+    fgCtx.drawImage(liveC, 0, 0);
+    fgCtx.globalCompositeOperation = 'destination-in';
+    fgCtx.drawImage(alphaC, 0, 0);
+    fgCtx.globalCompositeOperation = 'source-over';
+
+    ctx.drawImage(fgC, 0, 0);
+  }
+
+  function renderFrame() {
+    const ctx = displayCtx;
+    const cw = ui.display.width;
+    const ch = ui.display.height;
+    ctx.clearRect(0, 0, cw, ch);
+
+    if (state.view === 'triptych') {
+      drawTriptych(ctx, cw, ch);
+    } else if (state.view === 'live') {
+      ctx.drawImage(liveC, 0, 0, cw, ch);
+    } else if (state.view === 'mask') {
+      ctx.drawImage(maskC, 0, 0, cw, ch);
+    } else if (state.view === 'overlay') {
+      drawOverlayView(ctx, cw, ch);
+    } else {
+      ctx.drawImage(outC, 0, 0, cw, ch);
+    }
+
+    drawMeetTile();
+  }
+
+  function drawOverlayView(ctx, cw, ch) {
+    ctx.drawImage(liveC, 0, 0, cw, ch);
+
+    tintCtx.clearRect(0, 0, W, H);
+    tintCtx.drawImage(alphaC, 0, 0);
+    tintCtx.globalCompositeOperation = 'source-in';
+    tintCtx.fillStyle = '#5eead4';
+    tintCtx.fillRect(0, 0, W, H);
+    tintCtx.globalCompositeOperation = 'source-over';
+
+    ctx.save();
+    ctx.globalAlpha = 0.38;
+    ctx.drawImage(tintC, 0, 0, cw, ch);
+    ctx.restore();
+  }
+
+  function drawTriptych(ctx, cw, ch) {
+    ctx.fillStyle = '#060b13';
+    ctx.fillRect(0, 0, cw, ch);
+
+    const pad = 9;
+    const gap = 7;
+    const pw = (cw - pad * 2 - gap * 2) / 3;
+    const ph = ch - pad * 2;
+    const sources = [liveC, maskC, outC];
+    const titles = ['1 · LIVE + LANDMARKS', '2 · PERSON MASK', '3 · COMPOSITE'];
+
+    for (let i = 0; i < 3; i++) {
+      const x = pad + i * (pw + gap);
+      const y = pad;
+
+      ctx.save();
+      roundRectPath(ctx, x, y, pw, ph, 8);
+      ctx.clip();
+      ctx.fillStyle = '#000';
+      ctx.fillRect(x, y, pw, ph);
+      drawCover(ctx, sources[i], x, y, pw, ph);
+
+      const grad = ctx.createLinearGradient(0, y, 0, y + 52);
+      grad.addColorStop(0, 'rgba(3,7,12,.82)');
+      grad.addColorStop(1, 'rgba(3,7,12,0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(x, y, pw, 52);
+
+      ctx.font = '650 15px "Segoe UI", system-ui, sans-serif';
+      ctx.textBaseline = 'top';
+      ctx.fillStyle = i === 2 && state.invisible ? '#5eead4' : 'rgba(226,238,252,.9)';
+      ctx.fillText(titles[i], x + 12, y + 11);
+      ctx.restore();
+
+      ctx.strokeStyle = 'rgba(148,163,184,.22)';
+      ctx.lineWidth = 1;
+      roundRectPath(ctx, x + 0.5, y + 0.5, pw - 1, ph - 1, 8);
+      ctx.stroke();
+    }
+  }
+
+  function drawMeetTile() {
+    const cw = ui.meetCanvas.width;
+    const ch = ui.meetCanvas.height;
+    meetCtx.clearRect(0, 0, cw, ch);
+    drawCover(meetCtx, outC, 0, 0, cw, ch);
+  }
+
+  function drawCover(ctx, src, x, y, w, h) {
+    const sw = src.width;
+    const sh = src.height;
+    if (!sw || !sh) return;
+    const scale = Math.max(w / sw, h / sh);
+    const dw = sw * scale;
+    const dh = sh * scale;
+    ctx.drawImage(src, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
+  }
+
+  function roundRectPath(ctx, x, y, w, h, r) {
+    const radius = Math.min(r, w / 2, h / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + radius, y);
+    ctx.arcTo(x + w, y, x + w, y + h, radius);
+    ctx.arcTo(x + w, y + h, x, y + h, radius);
+    ctx.arcTo(x, y + h, x, y, radius);
+    ctx.arcTo(x, y, x + w, y, radius);
+    ctx.closePath();
+  }
+
+  // Builds a rounded-rect path; callers set fillStyle/strokeStyle then fill/stroke.
+  function roundRect(ctx, x, y, w, h, r) {
+    roundRectPath(ctx, x, y, w, h, r);
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Hand overlays                                                      */
+  /* ------------------------------------------------------------------ */
+
+  function drawSkeleton(ctx, pts) {
+    if (!pts || pts.length < 21) return;
+    const unit = Math.max(1.4, W / 430);
+
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = 'rgba(94,234,212,.68)';
+    ctx.lineWidth = unit;
+
+    for (const [a, b] of HAND_CONNECTIONS) {
+      const p = pts[a];
+      const q = pts[b];
+      if (!p || !q) continue;
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y);
+      ctx.lineTo(q.x, q.y);
+      ctx.stroke();
+    }
+
+    for (const p of pts) {
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, unit * 2.1, 0, TAU);
+      ctx.fillStyle = 'rgba(5,12,20,.82)';
+      ctx.fill();
+      ctx.strokeStyle = '#5eead4';
+      ctx.lineWidth = unit * 1.05;
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function fillHull(ctx, pts) {
+    if (!pts || pts.length < 3) return;
+    const hull = convexHull(pts);
+    if (hull.length < 3) return;
+
+    let cx = 0;
+    let cy = 0;
+    for (const p of hull) { cx += p.x; cy += p.y; }
+    cx /= hull.length;
+    cy /= hull.length;
+
+    ctx.save();
+    ctx.beginPath();
+    hull.forEach((p, i) => {
+      const dx = p.x - cx;
+      const dy = p.y - cy;
+      const len = Math.hypot(dx, dy) || 1;
+      const x = p.x + (dx / len) * 7;
+      const y = p.y + (dy / len) * 7;
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    });
+    ctx.closePath();
+    ctx.fillStyle = '#fff';
+    ctx.filter = 'blur(2px)';
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function convexHull(points) {
+    const pts = points.slice().sort((a, b) => (a.x === b.x ? a.y - b.y : a.x - b.x));
+    if (pts.length <= 2) return pts;
+
+    const cross = (o, a, b) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+    const lower = [];
+    for (const p of pts) {
+      while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], p) <= 0) lower.pop();
+      lower.push(p);
+    }
+    const upper = [];
+    for (let i = pts.length - 1; i >= 0; i--) {
+      const p = pts[i];
+      while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], p) <= 0) upper.pop();
+      upper.push(p);
+    }
+    lower.pop();
+    upper.pop();
+    return lower.concat(upper);
+  }
+
+  function drawSimSkeleton(ctx, t) {
+    const hand = simHand(t);
+    const scaleX = W / 960;
+    const scaleY = H / 540;
+    const pts = hand.points.map((p) => ({ x: p.x * scaleX, y: p.y * scaleY }));
+    drawSkeleton(ctx, pts);
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Simulated room scene                                               */
+  /* ------------------------------------------------------------------ */
+
+  function drawSimRoom(ctx, t) {
+    const wall = ctx.createLinearGradient(0, 0, 0, 420);
+    wall.addColorStop(0, '#172033');
+    wall.addColorStop(0.62, '#1d2a41');
+    wall.addColorStop(1, '#131c2b');
+    ctx.fillStyle = wall;
+    ctx.fillRect(0, 0, 960, 420);
+
+    ctx.strokeStyle = 'rgba(159,179,209,.05)';
+    ctx.lineWidth = 1;
+    for (let x = 80; x < 960; x += 140) {
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, 420);
+      ctx.stroke();
+    }
+
+    const glow = ctx.createRadialGradient(770, 100, 20, 770, 100, 380);
+    glow.addColorStop(0, 'rgba(125,211,252,.11)');
+    glow.addColorStop(1, 'rgba(125,211,252,0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, 960, 420);
+
+    // Floor
+    const floor = ctx.createLinearGradient(0, 420, 0, 540);
+    floor.addColorStop(0, '#111a28');
+    floor.addColorStop(1, '#080d15');
+    ctx.fillStyle = floor;
+    ctx.fillRect(0, 414, 960, 126);
+    ctx.fillStyle = '#24314a';
+    ctx.fillRect(0, 408, 960, 8);
+
+    ctx.strokeStyle = 'rgba(148,163,184,.05)';
+    for (let i = -1; i < 8; i++) {
+      ctx.beginPath();
+      ctx.moveTo(480, 414);
+      ctx.lineTo(-220 + i * 220, 540);
+      ctx.stroke();
+    }
+
+    // Window
+    ctx.save();
+    roundRect(ctx, 694, 78, 196, 186, 9);
+    ctx.fillStyle = '#0a1322';
+    ctx.fill();
+    ctx.strokeStyle = '#3a4a64';
+    ctx.lineWidth = 7;
+    ctx.stroke();
+
+    roundRect(ctx, 702, 86, 180, 170, 5);
+    const sky = ctx.createLinearGradient(0, 86, 0, 256);
+    sky.addColorStop(0, '#0c2036');
+    sky.addColorStop(1, '#16405e');
+    ctx.fillStyle = sky;
+    ctx.fill();
+
+    const moon = ctx.createRadialGradient(838, 126, 2, 838, 126, 34);
+    moon.addColorStop(0, 'rgba(216,236,255,.85)');
+    moon.addColorStop(1, 'rgba(216,236,255,0)');
+    ctx.fillStyle = moon;
+    ctx.fillRect(790, 80, 100, 100);
+    ctx.fillStyle = '#d8ecff';
+    ctx.beginPath();
+    ctx.arc(838, 126, 12, 0, TAU);
+    ctx.fill();
+
+    ctx.fillStyle = 'rgba(216,236,255,.8)';
+    [[742, 150, 1.3], [776, 108, 1], [812, 188, 1.1], [732, 200, 0.9], [858, 214, 1.2], [782, 236, 0.8]].forEach(([x, y, r]) => {
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, TAU);
+      ctx.fill();
+    });
+
+    ctx.strokeStyle = '#3a4a64';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(792, 86);
+    ctx.lineTo(792, 256);
+    ctx.moveTo(702, 171);
+    ctx.lineTo(882, 171);
+    ctx.stroke();
+    ctx.restore();
+
+    // Shelf with books
+    ctx.fillStyle = '#33415a';
+    roundRect(ctx, 74, 156, 210, 10, 3);
+    ctx.fill();
+    const books = [
+      [88, 118, 16, 38, '#5eead4', 0.5],
+      [108, 128, 12, 28, '#a78bfa', 0.5],
+      [124, 112, 18, 44, '#7dd3fc', 0.4],
+      [146, 132, 10, 24, '#fb7185', 0.4],
+      [160, 122, 14, 34, '#fbbf24', 0.35]
+    ];
+    for (const [x, y, w, h, color, alpha] of books) {
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = color;
+      roundRect(ctx, x, y, w, h, 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+
+    // Monitor on the desk
+    ctx.save();
+    roundRect(ctx, 110, 280, 200, 134, 8);
+    ctx.fillStyle = '#0b111c';
+    ctx.fill();
+    ctx.strokeStyle = '#39465d';
+    ctx.lineWidth = 6;
+    ctx.stroke();
+
+    roundRect(ctx, 120, 290, 180, 112, 3);
+    ctx.fillStyle = '#0e2030';
+    ctx.fill();
+
+    ctx.fillStyle = 'rgba(94,234,212,.5)';
+    roundRect(ctx, 134, 304, 62, 6, 3); ctx.fill();
+    ctx.fillStyle = 'rgba(94,234,212,.35)';
+    roundRect(ctx, 134, 317, 104, 6, 3); ctx.fill();
+    roundRect(ctx, 134, 330, 80, 6, 3); ctx.fill();
+    ctx.fillStyle = 'rgba(167,139,250,.3)';
+    roundRect(ctx, 134, 343, 48, 6, 3); ctx.fill();
+
+    ctx.fillStyle = '#2b3648';
+    ctx.fillRect(198, 414, 24, 30);
+    ctx.fillStyle = '#33415a';
+    roundRect(ctx, 172, 442, 76, 9, 4);
+    ctx.fill();
+    ctx.restore();
+
+    // Plant
+    ctx.save();
+    ctx.fillStyle = '#2f6b60';
+    ctx.beginPath();
+    ctx.ellipse(902, 336, 16, 46, -0.5, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = '#3c8577';
+    ctx.beginPath();
+    ctx.ellipse(930, 330, 14, 42, 0.55, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = '#4b9e8c';
+    ctx.beginPath();
+    ctx.ellipse(916, 356, 11, 34, 0.05, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = '#6b4a3a';
+    ctx.beginPath();
+    ctx.moveTo(888, 400);
+    ctx.lineTo(946, 400);
+    ctx.lineTo(936, 464);
+    ctx.lineTo(898, 464);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#7d5a47';
+    roundRect(ctx, 882, 394, 70, 10, 4);
+    ctx.fill();
+    ctx.restore();
+
+    // Chair back behind the person
+    roundRect(ctx, 370, 300, 220, 210, 22);
+    ctx.fillStyle = '#141b29';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(148,163,184,.08)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  }
+
+  function drawSimDesk(ctx) {
+    const top = ctx.createLinearGradient(0, 468, 0, 490);
+    top.addColorStop(0, '#3b3440');
+    top.addColorStop(1, '#292430');
+    ctx.fillStyle = top;
+    roundRect(ctx, 40, 466, 880, 20, 4);
+    ctx.fill();
+
+    const front = ctx.createLinearGradient(0, 486, 0, 540);
+    front.addColorStop(0, '#221d29');
+    front.addColorStop(1, '#151219');
+    ctx.fillStyle = front;
+    ctx.fillRect(40, 486, 880, 54);
+
+    ctx.fillStyle = 'rgba(255,255,255,.035)';
+    ctx.fillRect(40, 486, 880, 2);
+
+    // Notebook
+    ctx.fillStyle = '#c9b8a0';
+    roundRect(ctx, 68, 446, 122, 18, 3);
+    ctx.fill();
+    ctx.fillStyle = '#8e7c66';
+    ctx.fillRect(68, 459, 122, 4);
+
+    // Mug
+    ctx.fillStyle = 'rgba(45,212,191,.85)';
+    roundRect(ctx, 742, 430, 34, 34, 6);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(45,212,191,.85)';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.arc(779, 447, 11, -Math.PI / 2, Math.PI / 2);
+    ctx.stroke();
+
+    // Pen
+    ctx.strokeStyle = 'rgba(251,191,36,.65)';
+    ctx.lineWidth = 4;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(300, 456);
+    ctx.lineTo(348, 450);
+    ctx.stroke();
+  }
+
+  function drawSimPerson(ctx, t, handUp, silhouette) {
+    const skin = silhouette ? '#ffffff' : '#e5b08a';
+    const skinShade = silhouette ? '#ffffff' : '#cf9674';
+    const shirt = silhouette ? '#ffffff' : '#3f5277';
+    const shirtShade = silhouette ? '#ffffff' : '#32415f';
+    const hair = silhouette ? '#ffffff' : '#1b1f2a';
+    const bob = Math.sin(t * 1.7) * 1.4;
+
+    ctx.save();
+    ctx.translate(0, bob);
+
+    // Torso
+    ctx.fillStyle = shirt;
+    ctx.beginPath();
+    ctx.moveTo(384, 510);
+    ctx.bezierCurveTo(388, 418, 422, 372, 480, 372);
+    ctx.bezierCurveTo(538, 372, 572, 418, 576, 510);
+    ctx.closePath();
+    ctx.fill();
+
+    if (!silhouette) {
+      ctx.strokeStyle = 'rgba(255,255,255,.1)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(462, 376);
+      ctx.quadraticCurveTo(480, 396, 498, 376);
+      ctx.stroke();
+    }
+
+    // Neck
+    ctx.fillStyle = skinShade;
+    roundRect(ctx, 462, 324, 36, 56, 14);
+    ctx.fill();
+
+    // Ears
+    ctx.fillStyle = skin;
+    ctx.beginPath();
+    ctx.arc(437, 294, 9, 0, TAU);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(523, 294, 9, 0, TAU);
+    ctx.fill();
+
+    // Head
+    ctx.beginPath();
+    ctx.ellipse(480, 291, 45, 51, 0, 0, TAU);
+    ctx.fill();
+
+    // Hair
+    ctx.fillStyle = hair;
+    ctx.beginPath();
+    ctx.ellipse(480, 269, 47, 37, 0, Math.PI, TAU);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(438, 281, 9, 23, 0.06, 0, TAU);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(522, 281, 9, 23, -0.06, 0, TAU);
+    ctx.fill();
+
+    if (!silhouette) {
+      // Brows
+      ctx.strokeStyle = '#2a3242';
+      ctx.lineWidth = 2.6;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(457, 283);
+      ctx.quadraticCurveTo(465, 280, 473, 283);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(487, 283);
+      ctx.quadraticCurveTo(495, 280, 503, 283);
+      ctx.stroke();
+
+      // Eyes
+      ctx.fillStyle = '#25303f';
+      ctx.beginPath();
+      ctx.arc(465, 297, 3, 0, TAU);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(495, 297, 3, 0, TAU);
+      ctx.fill();
+
+      // Smile
+      ctx.strokeStyle = 'rgba(120,70,60,.55)';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(468, 316);
+      ctx.quadraticCurveTo(480, 326, 492, 316);
+      ctx.stroke();
+    }
+
+    // Left arm (resting)
+    ctx.strokeStyle = shirtShade;
+    ctx.lineWidth = 33;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(404, 402);
+    ctx.quadraticCurveTo(372, 428, 376, 456);
+    ctx.stroke();
+
+    ctx.strokeStyle = skin;
+    ctx.lineWidth = 24;
+    ctx.beginPath();
+    ctx.moveTo(376, 444);
+    ctx.lineTo(398, 466);
+    ctx.stroke();
+
+    ctx.fillStyle = skin;
+    ctx.beginPath();
+    ctx.ellipse(404, 470, 18, 12, 0.42, 0, TAU);
+    ctx.fill();
+
+    // Right arm
+    if (handUp) {
+      ctx.strokeStyle = shirtShade;
+      ctx.lineWidth = 34;
+      ctx.beginPath();
+      ctx.moveTo(556, 402);
+      ctx.quadraticCurveTo(620, 378, 636, 348);
+      ctx.stroke();
+
+      ctx.strokeStyle = skin;
+      ctx.lineWidth = 25;
+      ctx.beginPath();
+      ctx.moveTo(634, 346);
+      ctx.lineTo(600, 280);
+      ctx.stroke();
+
+      drawSimHand(ctx, t, skin);
+    } else {
+      ctx.strokeStyle = shirtShade;
+      ctx.lineWidth = 34;
+      ctx.beginPath();
+      ctx.moveTo(556, 402);
+      ctx.quadraticCurveTo(622, 428, 612, 456);
+      ctx.stroke();
+
+      ctx.strokeStyle = skin;
+      ctx.lineWidth = 25;
+      ctx.beginPath();
+      ctx.moveTo(612, 444);
+      ctx.lineTo(598, 466);
+      ctx.stroke();
+
+      ctx.fillStyle = skin;
+      ctx.beginPath();
+      ctx.ellipse(594, 472, 18, 13, -0.18, 0, TAU);
+      ctx.fill();
+    }
+
+    // Rim light along the right shoulder
+    if (!silhouette) {
+      ctx.strokeStyle = 'rgba(94,234,212,.2)';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(560, 420);
+      ctx.bezierCurveTo(566, 392, 530, 376, 500, 374);
+      ctx.stroke();
+    }
+
+    ctx.restore();
+  }
+
+  function simHand(t) {
+    const sway = -0.1 + Math.sin(t * 1.7) * 0.05;
+    const cos = Math.cos(sway);
+    const sin = Math.sin(sway);
+    const baseX = 598;
+    const baseY = 272;
+    const rot = (x, y) => ({ x: baseX + x * cos - y * sin, y: baseY + x * sin + y * cos });
+    const chain = (arr) => arr.map(([x, y]) => rot(x, y));
+
+    const thumb = chain([[-8, -6], [-15, -16], [-19, -25], [-21, -33]]);
+    const index = chain([[-8, -16], [-10, -32], [-11, -46], [-12, -56]]);
+    const middle = chain([[3, -16], [5, -34], [6, -48], [7, -58]]);
+    const ring = chain([[13, -14], [18, -22], [19, -27], [18, -31]]);
+    const pinky = chain([[20, -10], [25, -15], [27, -20], [26, -23]]);
+    const wrist = { x: baseX, y: baseY };
+
+    return {
+      sway,
+      wrist,
+      palm: rot(4, -20),
+      thumb,
+      index,
+      middle,
+      ring,
+      pinky,
+      points: [wrist, ...thumb, ...index, ...middle, ...ring, ...pinky]
+    };
+  }
+
+  function drawSimHand(ctx, t, color) {
+    const hand = simHand(t);
+
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    const drawChain = (chain, width) => {
+      ctx.lineWidth = width;
+      ctx.beginPath();
+      ctx.moveTo(hand.wrist.x, hand.wrist.y);
+      for (const p of chain) ctx.lineTo(p.x, p.y);
+      ctx.stroke();
+    };
+
+    drawChain(hand.thumb, 12);
+    drawChain(hand.index, 11);
+    drawChain(hand.middle, 11);
+    drawChain(hand.ring, 10);
+    drawChain(hand.pinky, 9);
+
+    ctx.beginPath();
+    ctx.ellipse(hand.palm.x, hand.palm.y, 17, 22, hand.sway, 0, TAU);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* UI sync                                                            */
+  /* ------------------------------------------------------------------ */
+
+  let lastUiSignature = '';
+
+  function syncUI(force = false) {
+    const signature = [
+      state.mode,
+      state.starting ? 1 : 0,
+      state.invisible ? 1 : 0,
+      state.trigger,
+      state.blocked ? 1 : 0,
+      state.bgReady ? 1 : 0,
+      state.gestureActive ? 1 : 0,
+      state.capture.active ? 1 : 0,
+      state.manual ? 1 : 0,
+      state.hud ? 1 : 0,
+      state.simHandUp ? 1 : 0,
+      state.simPersonOut ? 1 : 0
+    ].join('|');
+
+    if (!force && signature === lastUiSignature) return;
+    lastUiSignature = signature;
+
+    const running = isRunning();
+    let modeLabel = 'VISIBLE';
+    let modeClass = 'chip chip-live';
+
+    if (state.blocked) {
+      modeLabel = 'BLOCKED · CAPTURE BG FIRST';
+      modeClass = 'chip chip-warn';
+    } else if (state.invisible) {
+      modeLabel = state.trigger === 'MANUAL' ? 'INVISIBLE · MANUAL LOCK' : 'INVISIBLE · PEACE SIGN';
+      modeClass = 'chip chip-invisible';
+    } else if (!running) {
+      modeClass = 'chip chip-idle';
+    }
+
+    ui.modeChip.className = modeClass;
+    ui.modeChip.innerHTML = '<span class="led"></span>' + modeLabel;
+
+    ui.bgChip.textContent = state.bgReady ? 'BG CAPTURED' : 'BG MISSING';
+    ui.bgChip.className = 'chip ' + (state.bgReady ? 'chip-ok' : 'chip-warn');
+
+    if (state.gestureActive) {
+      ui.gestureChip.textContent = `PEACE SIGN · ${state.rawScore.toFixed(2)}`;
+      ui.gestureChip.className = 'chip chip-ok';
+    } else if (state.rawGesture && state.rawGesture !== 'None') {
+      ui.gestureChip.textContent = String(state.rawGesture).toUpperCase();
+      ui.gestureChip.className = 'chip';
+    } else {
+      ui.gestureChip.textContent = 'NO GESTURE';
+      ui.gestureChip.className = 'chip';
+    }
+
+    ui.stage.classList.toggle('is-invisible', state.invisible);
+    ui.meetTile.classList.toggle('is-invisible', state.invisible);
+    ui.meetBadge.hidden = !state.invisible;
+
+    ui.captureBtn.innerHTML = state.capture.active
+      ? '◌ Scanning for an empty room…'
+      : '📸 Capture empty room <kbd>B</kbd>';
+    ui.captureBtn.classList.toggle('scanning', state.capture.active);
+
+    ui.manualBtn.innerHTML = state.manual
+      ? 'Release invisibility <kbd>I</kbd>'
+      : 'Toggle invisibility <kbd>I</kbd>';
+    ui.manualBtn.setAttribute('aria-pressed', String(state.manual));
+
+    ui.simHandBtn.hidden = state.mode !== 'sim';
+    ui.simHandBtn.classList.toggle('is-on', state.simHandUp);
+    ui.simHandBtn.setAttribute('aria-pressed', String(state.simHandUp));
+    ui.simHandBtn.innerHTML = state.simHandUp
+      ? '✌ Peace sign held — lower it <kbd>P</kbd>'
+      : '✌ Hold peace sign <kbd>P</kbd>';
+
+    ui.disappearHelp.textContent = state.mode === 'sim'
+      ? 'Click “Hold peace sign” or press P. The arm rises, the controller arms for 3 frames, and the room appears.'
+      : 'Raise a clear two-finger peace sign in front of the camera. Lower it to return.';
+
+    ui.srcBadge.className = 'src-badge' + (running ? ' live' : '');
+    ui.srcBadge.innerHTML = '<span class="dot"></span>' + (
+      state.mode === 'camera' ? 'Camera live'
+        : state.mode === 'sim' ? 'Simulator'
+          : state.starting ? 'Starting…'
+            : 'Idle'
+    );
+
+    ui.stageHud.hidden = !state.hud || state.view === 'triptych';
+    ui.display.setAttribute('aria-label', `GestureInvisibility preview: ${state.invisible ? 'invisible, empty room revealed' : 'visible'}`);
+    ui.cleanPill.textContent = state.hud ? 'HUD ON' : 'CLEAN MODE';
+  }
+
+  /* Start after every declaration is initialized (avoids TDZ on first sync). */
+  init();
+</script>
+</body>
+</html>

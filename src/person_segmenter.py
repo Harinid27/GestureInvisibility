@@ -17,7 +17,7 @@ from dataclasses import dataclass
 import logging
 from pathlib import Path
 import time
-from typing import Optional, Tuple
+from typing import Any, List, Optional, Sequence, Tuple
 import urllib.request
 
 import cv2
@@ -176,6 +176,118 @@ class PersonSegmenter:
         # 3. Morphological Closing (fills tiny holes inside the person's torso/shirt)
         closed = cv2.morphologyEx(filtered, cv2.MORPH_CLOSE, kernel)
         return closed
+
+    @staticmethod
+    def fuse_hand_landmarks(
+        binary_mask: np.ndarray,
+        hand_landmarks_list: List[Sequence[Any]],
+    ) -> np.ndarray:
+        """Fuse detected hand landmarks directly into the person segmentation mask.
+
+        Guarantees that raised hands and fingers (such as the Peace/Victory sign)
+        are completely included in the person mask, completely eliminating any
+        'floating hand' or ghost fingertip artifacts during invisibility compositing.
+
+        Args:
+            binary_mask: 2D uint8 binary mask [H, W].
+            hand_landmarks_list: List of detected hands, where each hand contains
+                                 normalized landmark points with .x and .y in [0.0, 1.0].
+
+        Returns:
+            Enhanced binary mask with complete hand region solidly included.
+        """
+        if binary_mask is None or binary_mask.size == 0 or not hand_landmarks_list:
+            return binary_mask
+
+        h, w = binary_mask.shape[:2]
+        hand_mask = np.zeros((h, w), dtype=np.uint8)
+
+        # Standard MediaPipe connections between hand joints
+        connections = (
+            (0, 1), (1, 2), (2, 3), (3, 4),           # Thumb
+            (0, 5), (5, 6), (6, 7), (7, 8),           # Index finger
+            (5, 9), (9, 10), (10, 11), (11, 12),     # Middle finger
+            (9, 13), (13, 14), (14, 15), (15, 16),   # Ring finger
+            (13, 17), (17, 18), (18, 19), (19, 20),  # Pinky
+            (0, 17),                                   # Palm base
+        )
+
+        # Calibrated thickness based on frame resolution (e.g. ~28px at 720p)
+        base_thickness = max(18, int(min(h, w) * 0.038))
+        joint_radius = max(12, int(base_thickness * 0.7))
+
+        for hand in hand_landmarks_list:
+            pts = []
+            for lm in hand:
+                px = int(np.clip(getattr(lm, "x", 0.0) * w, 0, w - 1))
+                py = int(np.clip(getattr(lm, "y", 0.0) * h, 0, h - 1))
+                pts.append((px, py))
+
+            if len(pts) < 21:
+                continue
+
+            # 1. Fill the palm polygon (landmarks: 0, 1, 2, 5, 9, 13, 17)
+            palm_indices = [0, 1, 2, 5, 9, 13, 17]
+            palm_poly = np.array([pts[i] for i in palm_indices], dtype=np.int32)
+            cv2.fillConvexPoly(hand_mask, palm_poly, 255)
+
+            # 2. Draw thick bone segments for all fingers
+            for p1, p2 in connections:
+                cv2.line(hand_mask, pts[p1], pts[p2], 255, thickness=base_thickness, lineType=cv2.LINE_AA)
+
+            # 3. Draw circles at every joint and fingertip to cover all skin
+            for pt in pts:
+                cv2.circle(hand_mask, pt, joint_radius, 255, thickness=-1)
+
+            # 4. Fill convex hull of the entire hand cluster (covers palm and finger spread)
+            hull = cv2.convexHull(np.array(pts, dtype=np.int32))
+            cv2.fillConvexPoly(hand_mask, hull, 255)
+
+            # 5. Extend the arm through forearm and elbow along the limb vector
+            # Vector from middle MCP (landmark 9) to wrist (landmark 0) defines the forearm trajectory
+            vx = pts[0][0] - pts[9][0]
+            vy = pts[0][1] - pts[9][1]
+            arm_length = np.hypot(vx, vy)
+            if arm_length > 5:
+                # Extend forearm down by 2.8x hand length (covers full forearm and elbow)
+                ext_x = int(np.clip(pts[0][0] + vx * 2.8, 0, w - 1))
+                ext_y = int(np.clip(pts[0][1] + vy * 2.8, 0, h - 1))
+                arm_thick = int(base_thickness * 2.6)
+                cv2.line(
+                    hand_mask,
+                    pts[0],
+                    (ext_x, ext_y),
+                    255,
+                    thickness=arm_thick,
+                    lineType=cv2.LINE_AA,
+                )
+                cv2.circle(hand_mask, (ext_x, ext_y), arm_thick // 2, 255, thickness=-1)
+
+            # 6. Seamlessly bridge wrist to the closest point on the person torso contour
+            if np.any(binary_mask > 0):
+                contours, _ = cv2.findContours(binary_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+                if contours:
+                    largest_contour = max(contours, key=cv2.contourArea)
+                    pts_contour = largest_contour.reshape(-1, 2)
+                    dists = np.sum((pts_contour - pts[0]) ** 2, axis=1)
+                    closest_idx = int(np.argmin(dists))
+                    closest_pt = (int(pts_contour[closest_idx][0]), int(pts_contour[closest_idx][1]))
+                    # Draw thick bridge connecting wrist to torso
+                    cv2.line(
+                        hand_mask,
+                        pts[0],
+                        closest_pt,
+                        255,
+                        thickness=int(base_thickness * 2.4),
+                        lineType=cv2.LINE_AA,
+                    )
+
+        # 7. Dilate hand & arm mask slightly to cover finger borders, fingernails, and skin fringes
+        dilation_kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (15, 15))
+        hand_mask = cv2.dilate(hand_mask, dilation_kernel, iterations=1)
+
+        # Bitwise-OR: Any pixel that is person, arm, or hand is marked 255
+        return cv2.bitwise_or(binary_mask, hand_mask)
 
     def segment_frame(
         self,
